@@ -62,7 +62,7 @@ ACCESS2 en ACCESS3 staan in de B&B; W1 en N1 zitten in de hoek waar ACCESS2 komt
   |---|---|---|---|---|
   | E1 | radar (zoals aan de voordeur) | 3,30 V / 0,01 V | 3,03 V / 0,53 V¹ | PIReX slot 1 → Sense 4 (IO12) |
   | E2 | AM312 | 3,00 V / 0,01 V | 2,76 V / 0,53 V¹ | PIReX slot 2 → Sense 4 (IO12) |
-  | N2 | HC-SR501 | 3,28 V / – | (3,08 V) | signaal **rechtstreeks** naar Sense 2 (IO5); Vcc en GND via PIReX slot 4 |
+  | N2 | HC-SR501 | 3,28 V / – · **aangesloten: 3,27 V / 0,01 V** | (3,08 V, niet gebruikt) | signaal **rechtstreeks** naar Sense 2 (IO5); Vcc en GND via PIReX slot 4 |
 
   ¹ Uitgang van de PIReX met E1 en E2 samen. De PIReX verliest ±0,25–0,3 V (diodes). Geen enkel type komt boven 3,3 V: **geen deler nodig**, 1 kΩ in serie volstaat. De AM312 via de PIReX (2,76 V) heeft de kleinste marge. "Uit" via de PIReX is 0,53 V: nog laag, maar een pull-down van 470 kΩ – 1 MΩ trekt de lijn naar 0 V.
 - Deurcontacten: reed tussen de pin en GND; de pull-up van het shield volstaat (de sketch zet ook de interne pull-up aan).
