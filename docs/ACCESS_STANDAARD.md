@@ -1,6 +1,6 @@
 # ACCESS-standaard (Zarlar buitenverlichting)
 
-*v0.8 — 25 nov 2026 — Filip Delannoy (FiDel). Status: **vastgelegd** (zones, `/json`-keys, gedrag). Wijzigen alleen met akkoord van FiDel. Sketch: **v0.3.1** (zones, AUTO/MANUEEL, dimmen, landingspagina, luxsensor), op het testbord.*
+*v0.9 — 4 dec 2026 — Filip Delannoy (FiDel). Status: **vastgelegd** (zones, `/json`-keys, gedrag). Wijzigen alleen met akkoord van FiDel. Sketch: **v0.3.1** (zones, AUTO/MANUEEL, dimmen, landingspagina, luxsensor), op het testbord.*
 
 **Functie:** de ACCESS-controllers gebruiken dezelfde processor en hetzelfde shield als de room-controllers, maar bedienen de **buitenverlichting rondom het huis**: PIR-sensoren detecteren beweging, en modules met een PWM-ingang dimmen de lichten. De standaardlampen zijn **2 LED's van 9,5 V / 300 mA in serie**, gevoed met 24 V door de modules.
 
@@ -56,6 +56,15 @@ ACCESS2 en ACCESS3 staan in de B&B; W1 en N1 zitten in de hoek waar ACCESS2 komt
 - **Per PIR-lijn een pull-down van 470 kΩ – 1 MΩ** naar GND op het Optionix-plaatje (aanbevolen, 12/11): houdt een losse of gebroken kabel op 0 V. De AM312 heeft een zwakke uitgang (gedraagt zich als ±tientallen kΩ): met de interne pull-down van ±45 kΩ haalde hij maar 1,63 V (v0.2, test 12/11), te weinig voor "hoog" (±2,5 V). Met 470 kΩ – 1 MΩ blijft hij ±3 V. Een HC-SR501 werkt met elke waarde.
 - Een gebruikte zone zonder aangesloten PIR (bv. op het testbord): in `/settings` op **uit** zetten, dan wordt de ingang niet gelezen.
 - **Waarom (test 12/11):** een AM312 op IO3 werkte niet: zijn uitgang kan de 4,7 kΩ pull-up van de DS18B20-bus niet laag trekken (rust 2,71 V, beweging 3,24 V) → altijd "beweging". Op IO5 (geen pull-up): 3,0 V beweging, 0 V rust. ✅
+- **Gemeten signaalniveaus (ACCESS3, 4/12, sensoren gevoed met 5 V uit Option 1).** De ESP32-C6 ziet "hoog" vanaf ±2,5 V (0,75 × 3,3 V) en "laag" onder ±0,8 V (0,25 × 3,3 V).
+
+  | Zone | Sensor | Rechtstreeks: aan / uit | Via PIReX: aan / uit | Aansluiting |
+  |---|---|---|---|---|
+  | E1 | radar (zoals aan de voordeur) | 3,30 V / 0,01 V | 3,03 V / 0,53 V¹ | PIReX slot 1 → Sense 4 (IO12) |
+  | E2 | AM312 | 3,00 V / 0,01 V | 2,76 V / 0,53 V¹ | PIReX slot 2 → Sense 4 (IO12) |
+  | N2 | HC-SR501 | 3,28 V / – | (3,08 V) | signaal **rechtstreeks** naar Sense 2 (IO5); Vcc en GND via PIReX slot 4 |
+
+  ¹ Uitgang van de PIReX met E1 en E2 samen. De PIReX verliest ±0,25–0,3 V (diodes). Geen enkel type komt boven 3,3 V: **geen deler nodig**, 1 kΩ in serie volstaat. De AM312 via de PIReX (2,76 V) heeft de kleinste marge. "Uit" via de PIReX is 0,53 V: nog laag, maar een pull-down van 470 kΩ – 1 MΩ trekt de lijn naar 0 V.
 - Deurcontacten: reed tussen de pin en GND; de pull-up van het shield volstaat (de sketch zet ook de interne pull-up aan).
 - IO1 heeft op het shield een 10 kΩ pull-up naar 3V3: bij "0 V = aan" blijft dat licht uit tijdens het opstarten.
 - Vrij: IO4 (Option 6, eventueel statuspixel). **Niet** gebruikt voor iets anders zonder dit document aan te passen.
@@ -233,6 +242,7 @@ PIR slot 1 → IO5, slot 2 → IO12, slot 3 → IO2, slot 4 → IO7; deurcontact
 
 | Versie | Datum | Wat |
 |---|---|---|
+| v0.9 | 4 dec 2026 | Gemeten signaalniveaus van radar, AM312 en HC-SR501 op ACCESS3, rechtstreeks en via de PIReX (§1.1.1) |
 | v0.8 | 25 nov 2026 | §1.2: link naar het geschrapte bufferschema in ESP32C6_ROOMS weg, alleen de regel voor een buffer als het ooit nodig blijkt; HC-SR501-regels (1 kΩ in serie, IO3 max 1 kΩ) overgenomen; brugje Option 1 op shield v1.0 onthouden; geen jumper op RoomSense 8 (vast 3,3 V), 5 V-sensoren uit Option met uitgangen onder 3,3 V |
 | v0.7 | 12 nov 2026 | Dag/nacht: drempel 150 lux ± 30 lux, vertraging 1 min (nacht) / 5 min (dag), nooit naar dag zolang een eigen zone brandt; sketch v0.3 (TSL2561) |
 | v0.6 | 12 nov 2026 | `m<zone>` = triggers per minuut (zoals ROOM); PIR-lijnen zonder interne pull-down, 470 kΩ–1 MΩ extern; sketch v0.2.2 |
