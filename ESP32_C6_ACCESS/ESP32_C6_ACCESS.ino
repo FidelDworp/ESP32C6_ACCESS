@@ -11,6 +11,16 @@
 // Updaten: OTA via http://<ip>/update met bin/ESP32_C6_ACCESS_vX.Y.ino.bin
 //
 // ── VERSIEHISTORIE ──────────────────────────────────────────
+// v0.3.4 (4dec26): OTA-PAGINA ZOALS ROOM v3.6.1 / VAKANTIEHUIZEN v1.13.
+//   - "Nu actief: ACCESS vX · uptime", upload met voortgangsbalk (% en KB), daarna volgt de
+//     pagina zelf de herstart via het nieuwe adres /ver ("versie|uptime_s"): "Terug online:
+//     ACCESS vX (na N s)", met waarschuwing als het nog dezelfde versie is; startte de controller
+//     niet opnieuw, dan "update niet gelukt". Reboot-knop.
+//   - Strenge controle: alleen "gelukt" als Update.begin/write/end(true) allemaal lukten; een
+//     afgebroken vorige upload wordt opgeruimd (Update.abort); de reden van een fout wordt
+//     getoond en bewaard (/advanced → Diagnose: laatste mislukte OTA + aantal sinds opstart).
+//   - Herstart na OTA blijft vanuit loop() (restart_at), nooit in de webcallback.
+//   - /json ongewijzigd.
 // v0.3.3 (4dec26): BEWEGING PER 10 MIN + ROOD PUNT = NU BEWEGING (beslist 4/12).
 //   - Venster voor m<zone> standaard 600 s i.p.v. 60 s (nog altijd instelbaar 10–600 s in
 //     /settings): m<zone> = aantal PIR-triggers in de laatste 10 min, zodat een log om de 10 min
@@ -120,7 +130,7 @@
 #error "ACCESS: zet in de Arduino IDE Tools -> USB CDC On Boot op Disabled (seriele monitor via de poort UART)"
 #endif
 
-#define ACCESS_VERSION "v0.3.3"   // enige plaats met het versienummer
+#define ACCESS_VERSION "v0.3.4"   // enige plaats met het versienummer
 
 // ── ZONESLOTS (ACCESS_STANDAARD §1.1) ───────────────────────
 //            slot:      1    2    3    4
@@ -205,6 +215,11 @@ DNSServer dnsServer;
 AsyncWebServer server(80);
 volatile bool restart_requested = false;
 uint32_t restart_at = 0;
+// v0.3.4: OTA-toestand (zoals ROOM v3.5.1)
+char ota_err[64] = "";                // eerste fout van de lopende/laatste upload ("" = geen)
+char ota_last_fail[64] = "";          // reden van de laatste mislukte upload (Diagnose)
+bool ota_done = false;                // laatste upload correct afgerond (Update.end(true) OK)
+uint32_t ota_fail_count = 0;          // mislukte uploads sinds de opstart
 
 // ── DIAGNOSE: herstartreden, opstarts, laatste stap (zoals ROOM v3.3+) ──
 esp_reset_reason_t boot_reason = ESP_RST_UNKNOWN;
@@ -891,6 +906,8 @@ void handleSettings(AsyncWebServerRequest* req) {
   p->printf("<tr><td>WiFi</td><td>%s &middot; %d dBm &middot; MAC %s</td></tr>",
             ap_mode ? (ap_rescue ? "nood-AP (router wordt geprobeerd)" : "toegangspunt") : (WiFi.status() == WL_CONNECTED ? "verbonden" : "niet verbonden"),
             (int)WiFi.RSSI(), WiFi.macAddress().c_str());
+  if (ota_fail_count)   // v0.3.4
+    p->printf("<tr><td>OTA mislukt (sinds opstart)</td><td class=\"bad\">%u &times; &middot; laatste: %s</td></tr>", (unsigned)ota_fail_count, ota_last_fail);
   p->print(F("</table><button class=\"btn red\" onclick=\"if(confirm('Herstarten?'))location.href='/reboot'\">Herstarten</button>"));
   pageFoot(p);
   req->send(p);
@@ -971,13 +988,55 @@ void handleSave(AsyncWebServerRequest* req) {
 }
 
 // ── WEB: OTA ────────────────────────────────────────────────
-void handleUpdatePage(AsyncWebServerRequest* req) {
+void handleUpdatePage(AsyncWebServerRequest* req) {   // v0.3.4: zoals ROOM v3.6.1
+  crumbW(CW_OTA);
   AsyncResponseStream* p = req->beginResponseStream("text/html; charset=utf-8");
   pageHead(p, "OTA", "/update");
-  p->print(F("<h3>Nieuwe firmware (.bin)</h3>"
-    "<form method=\"POST\" action=\"/update\" enctype=\"multipart/form-data\">"
-    "<input type=\"file\" name=\"update\" accept=\".bin\"><br><button class=\"btn\" type=\"submit\">Uploaden</button></form>"
-    "<p class=\"dim\">Gebruik bin/ESP32_C6_ACCESS_vX.Y.ino.bin uit de repo.</p>"));
+  p->printf("<div style=\"text-align:center\"><h3>OTA Firmware Update</h3>"
+    "<p style=\"font-size:13px;color:#555\">Nu actief: <b>ACCESS %s</b> &middot; uptime %lu s</p>"
+    "<input type=\"file\" id=\"otaf\" accept=\".bin\"><br><br>"
+    "<button class=\"btn\" type=\"button\" id=\"otab\" onclick=\"otaUp()\">Upload</button>"
+    "<div style=\"max-width:420px;height:18px;background:#eee;border-radius:9px;margin:14px auto 6px auto;overflow:hidden\">"
+    "<div id=\"otafill\" style=\"height:100%%;width:0;background:#369\"></div></div>"
+    "<p id=\"otamsg\" style=\"font-size:14px\">Kies een .bin-bestand (bin/ESP32_C6_ACCESS_vX.Y.Z.ino.bin uit de repo). "
+    "Na een geslaagde upload herstart de controller vanzelf; deze pagina meldt wanneer hij terug is.</p>"
+    "<button class=\"btn red\" onclick=\"if(confirm('Herstarten?'))location.href='/reboot'\">Reboot</button></div>",
+    ACCESS_VERSION, (unsigned long)(millis() / 1000UL));
+  p->print(F(R"JS(<script>
+var OLDV=")JS" ACCESS_VERSION R"JS(";
+function m(t){document.getElementById('otamsg').innerHTML=t;}
+function otaUp(){
+  var f=document.getElementById('otaf').files[0];
+  if(!f){m('Kies eerst een .bin-bestand.');return;}
+  document.getElementById('otab').disabled=true;
+  var fd=new FormData();fd.append('update',f,f.name);
+  var x=new XMLHttpRequest();
+  x.upload.onprogress=function(e){if(e.lengthComputable){var p=Math.round(e.loaded*100/e.total);
+    document.getElementById('otafill').style.width=p+'%';
+    m('Uploaden: <b>'+p+'%</b> ('+Math.round(e.loaded/1024)+' van '+Math.round(e.total/1024)+' KB)');}};
+  x.onload=function(){
+    if(x.status==200&&x.responseText.indexOf('Update succesvol')>=0){m('Upload geslaagd. Controller herstart...');wacht();}
+    else{document.getElementById('otab').disabled=false;m(x.responseText.replace(/<a[^>]*>.*?<\/a>/g,''));}};
+  x.onerror=function(){m('Verbinding verbroken tijdens of na de upload. Even nagaan of de controller herstart...');wacht();};
+  x.open('POST','/update');x.send(fd);
+}
+function wacht(){
+  var t0=Date.now();
+  var iv=setInterval(function(){
+    var s=Math.round((Date.now()-t0)/1000);
+    if(s>180){clearInterval(iv);m('Na 3 minuten nog geen antwoord: probeer straks <a href="/advanced">/advanced</a>.');return;}
+    fetch('/ver?'+Date.now(),{cache:'no-store'}).then(function(r){return r.text();}).then(function(t){
+      var p=t.split('|'),v=p[0],up=+p[1];
+      if(up<s+15){clearInterval(iv);document.getElementById('otafill').style.width='100%';
+        m('&#9989; <b>Terug online</b>: ACCESS '+v+' (na '+s+' s)'+(v===OLDV?' &mdash; let op: zelfde versie als voordien':'')+'. Even geduld, naar Technisch...');
+        setTimeout(function(){location.href='/advanced';},3000);}
+      else if(s>30){clearInterval(iv);document.getElementById('otab').disabled=false;
+        m('&#10060; Controller herstartte niet en draait nog ACCESS '+v+': de update is niet gelukt. Probeer opnieuw.');}
+      else m('Controller herstart... '+s+' s');
+    }).catch(function(){m('Controller herstart... '+s+' s (nog geen antwoord)');});
+  },2000);
+}
+</script>)JS"));
   pageFoot(p);
   req->send(p);
 }
@@ -990,17 +1049,43 @@ void setupWeb() {
   server.on("/settings", HTTP_GET, handleSettings);
   server.on("/save_settings", HTTP_GET, handleSave);
   server.on("/update", HTTP_GET, handleUpdatePage);
-  server.on("/update", HTTP_POST, [](AsyncWebServerRequest* req) {
-    bool ok = !Update.hasError();
-    req->send(200, "text/html; charset=utf-8", ok
-      ? "<meta http-equiv=\"refresh\" content=\"15;url=/\"><h3>Update gelukt, de controller herstart&hellip;</h3>"
-      : "<h3 style=\"color:#c00\">Update mislukt.</h3><a href=\"/update\">Opnieuw</a>");
-    if (ok) { restart_requested = true; restart_at = millis() + 1000; }
+  // v0.3.4: "versie|uptime_s" voor de OTA-pagina (zoals ROOM)
+  server.on("/ver", HTTP_GET, [](AsyncWebServerRequest* req) {
+    char b[32];
+    snprintf(b, sizeof(b), "%s|%lu", ACCESS_VERSION, (unsigned long)(millis() / 1000UL));
+    req->send(200, "text/plain", b);
+  });
+  server.on("/update", HTTP_POST, [](AsyncWebServerRequest* req) {   // v0.3.4: strenge controle
+    bool ok = ota_done && ota_err[0] == 0;
+    if (ok) {
+      req->send(200, "text/html; charset=utf-8", "<h3 style=\"color:#080\">Update succesvol!</h3><p>Herstart binnen enkele seconden&hellip;</p>");
+      restart_requested = true; restart_at = millis() + 3000;   // herstart vanuit loop(); antwoord komt eerst aan
+    } else {
+      if (ota_err[0] == 0) strlcpy(ota_err, Update.hasError() ? Update.errorString() : "upload onvolledig", sizeof(ota_err));
+      if (Update.isRunning()) Update.abort();
+      strlcpy(ota_last_fail, ota_err, sizeof(ota_last_fail));
+      ota_fail_count++;
+      Serial.printf("[OTA] Mislukt: %s\n", ota_err);
+      char b[220];
+      snprintf(b, sizeof(b), "<h3 style=\"color:#c00\">Update mislukt!</h3><p>Reden: %s</p><p>De huidige firmware blijft draaien. Probeer opnieuw.</p><a href=\"/update\">Terug</a>", ota_err);
+      req->send(200, "text/html; charset=utf-8", b);
+    }
   }, [](AsyncWebServerRequest* req, String fn, size_t index, uint8_t* data, size_t len, bool final) {
-    if (!index) { crumbW(CW_OTA); Serial.printf("[OTA] %s\n", fn.c_str()); Update.begin(UPDATE_SIZE_UNKNOWN); }
-    if (Update.write(data, len) != len) Serial.println("[OTA] schrijffout");
-    if (final) { if (Update.end(true)) Serial.printf("[OTA] klaar: %u bytes\n", (unsigned)(index + len));
-                 else Serial.printf("[OTA] fout: %s\n", Update.errorString()); }
+    if (!index) {
+      crumbW(CW_OTA);
+      Serial.printf("[OTA] gestart: %s (%u bytes)\n", fn.c_str(), (unsigned)req->contentLength());
+      ota_err[0] = 0; ota_done = false;
+      if (Update.isRunning()) { Serial.println("[OTA] vorige onvolledige upload afgebroken"); Update.abort(); }
+      if (!Update.begin(UPDATE_SIZE_UNKNOWN)) snprintf(ota_err, sizeof(ota_err), "start mislukt: %s", Update.errorString());
+    }
+    if (ota_err[0] == 0 && Update.write(data, len) != len)
+      snprintf(ota_err, sizeof(ota_err), "schrijven mislukt: %s", Update.errorString());
+    if (final) {
+      if (ota_err[0] == 0) {
+        if (Update.end(true)) { ota_done = true; Serial.printf("[OTA] klaar: %u bytes\n", (unsigned)(index + len)); }
+        else snprintf(ota_err, sizeof(ota_err), "afronden mislukt: %s", Update.errorString());
+      }
+    }
   });
   server.on("/set_test", HTTP_GET, [](AsyncWebServerRequest* req) {   // TEST, geen contract
     crumbW(CW_TEST);
