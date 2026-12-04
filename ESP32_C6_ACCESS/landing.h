@@ -11,6 +11,7 @@
 // Opbouw (zie handleLanding() in ESP32_C6_ACCESS.ino):
 //   LANDING_KOP + naam + LANDING_MIDDEN + <script>var CFG={...}</script> + LANDING_SCRIPT
 // Gebruikt alleen bestaande adressen: /status_json, /set_zone.
+// v0.3.3: rood punt = PIR nu hoog (z.p); aantal per venster met label CFG.wl ("/10 min").
 // ============================================================================
 #pragma once
 #include <Arduino.h>
@@ -104,10 +105,10 @@ function toon(d){laatst=d;
   $('pl'+c).setAttribute('stroke',aan?'rgba(239,159,39,'+a+')':'#bbb');
   $('pc'+c).setAttribute('fill',aan?'rgba(250,199,117,'+a+')':'#fff');
   $('pc'+c).setAttribute('stroke',aan?'#ba7517':'#999');
-  $('pm'+c).setAttribute('visibility',z.n>0?'visible':'hidden');
+  $('pm'+c).setAttribute('visibility',z.p?'visible':'hidden');
   var t=$('t'+c);if(t){t.className='tegel'+(aan?' aan':'');
-   $('d'+c).className='dot'+(z.n>0?' mov':'');
-   $('s'+c).textContent=(aan?z.l+' %':'uit')+(z.m?' · manueel':(z.k?' · beweging':''))+' · '+z.n+'/min';
+   $('d'+c).className='dot'+(z.p?' mov':'');
+   $('s'+c).textContent=(aan?z.l+' %':'uit')+(z.m?' · manueel':(z.k?' · beweging':''))+' · '+z.n+(CFG.wl||'/min');
    var r=$('r'+c);if(document.activeElement!==r)r.value=z.l;}}
  for(var j=0;j<CFG.deuren.length;j++){var dc=CFG.deuren[j];if(!dc||!DEUREN[dc]||!d.d[j])continue;var x=d.d[j];
   $('pd'+dc).setAttribute('fill',x.o?'#f7c1c1':'#c0dd97');$('pd'+dc).setAttribute('stroke',x.o?'#a32d2d':'#3b6d11');

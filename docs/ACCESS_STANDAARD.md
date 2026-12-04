@@ -1,6 +1,6 @@
 # ACCESS-standaard (Zarlar buitenverlichting)
 
-*v0.9 — 4 dec 2026 — Filip Delannoy (FiDel). Status: **vastgelegd** (zones, `/json`-keys, gedrag). Wijzigen alleen met akkoord van FiDel. Sketch: **v0.3.1** (zones, AUTO/MANUEEL, dimmen, landingspagina, luxsensor), op het testbord.*
+*v1.0 — 4 dec 2026 — Filip Delannoy (FiDel). Status: **vastgelegd** (zones, `/json`-keys, gedrag). Wijzigen alleen met akkoord van FiDel. Sketch: **v0.3.3** (zones, AUTO/MANUEEL, dimmen, landingspagina, luxsensor), op het testbord.*
 
 **Functie:** de ACCESS-controllers gebruiken dezelfde processor en hetzelfde shield als de room-controllers, maar bedienen de **buitenverlichting rondom het huis**: PIR-sensoren detecteren beweging, en modules met een PWM-ingang dimmen de lichten. De standaardlampen zijn **2 LED's van 9,5 V / 300 mA in serie**, gevoed met 24 V door de modules.
 
@@ -154,7 +154,7 @@ Per zone: **`m` + zonecode** en **`l` + zonecode**, in kleine letters.
 | Key | Betekenis |
 |---|---|
 | `a` | uptime (s) |
-| `m<zone>` | **beweging: aantal PIR-triggers per minuut** (glijdend venster, standaard 60 s, instelbaar), zoals `w`/`x` in ROOM; 0 = rust (beslist 12/11, was "laatste 10 min, 1/0"): `ms`, `mw4`, `md` (ACCESS1) · `mw1`, `mn1` (ACCESS2) · `mn2`, `me` (ACCESS3) |
+| `m<zone>` | **beweging: aantal PIR-triggers in de laatste 10 min** (glijdend venster, standaard 600 s, instelbaar 10–600 s; beslist 4/12, was per minuut sinds 12/11); 0 = rust. Zelfde venster als het log (om de 10 min): `ms`, `mw4`, `md` (ACCESS1) · `mw1`, `mn1` (ACCESS2) · `mn2`, `me` (ACCESS3) |
 | `l<zone>` | licht nu, helderheid 0–100 %: `ls`, `lw4`, `ld` · `lw1`, `ln1` · `ln2`, `le` |
 | `au` | modus van de controller: 1 = AUTO, 0 = MANUEEL |
 | `lux` | lux (−1 = geen bron) |
@@ -230,9 +230,12 @@ Telkens één versie, na GO, met versiekop, changelog en een 48 u-test.
 
 **Nog na te kijken op de tekening:** de nieuwe PIR's MOV-W1, MOV-W3 en MOV-DN gaan via het PIReX-printje samen naar één ingang. Met de nieuwe zones horen W3 en DN bij `D` (ACCESS1) en W1 bij ACCESS2.
 
-## 6.3 Beweging per minuut (beslist 12/11)
+## 6.3 Beweging per 10 minuten (beslist 4/12; per minuut sinds 12/11)
 
-`m<zone>` telt de PIR-triggers per minuut (glijdend venster), zoals ROOM: meteen bruikbaar in het logblad. Sketch v0.2.2.
+`m<zone>` telt de PIR-triggers in de laatste **10 min** (glijdend venster, 600 s). Een log om de 10 min telt zo precies wat er sinds de vorige regel gebeurde, zonder gaten of dubbeltellingen. FiDel wil hetzelfde principe voor ROOM (`w`/`x`; daar standaard nog 60 s): af te spreken in het Rooms-gesprek. Sketch v0.3.3.
+
+- **Landingspagina van de controller:** rood punt = PIR **nu** hoog (live, uit `/status_json`); het aantal staat ernaast als "N/10 min".
+- **Portal en Dashboard:** geen live PIR-status in `/json` (bewust, FiDel 4/12): ze tonen wat er in de periode gebeurde, als rood bolletje met het aantal en "N/10 min".
 
 ## 6.2 Pinverdeling na de PIR-test (beslist 12/11)
 
@@ -242,6 +245,7 @@ PIR slot 1 → IO5, slot 2 → IO12, slot 3 → IO2, slot 4 → IO7; deurcontact
 
 | Versie | Datum | Wat |
 |---|---|---|
+| v1.0 | 4 dec 2026 | `m<zone>` = triggers per 10 min (venster 600 s), rood punt op de landingspagina = PIR nu hoog; portal toont het aantal (§3.1, §6.3); sketch v0.3.3 |
 | v0.9 | 4 dec 2026 | Gemeten signaalniveaus van radar, AM312 en HC-SR501 op ACCESS3, rechtstreeks en via de PIReX (§1.1.1) |
 | v0.8 | 25 nov 2026 | §1.2: link naar het geschrapte bufferschema in ESP32C6_ROOMS weg, alleen de regel voor een buffer als het ooit nodig blijkt; HC-SR501-regels (1 kΩ in serie, IO3 max 1 kΩ) overgenomen; brugje Option 1 op shield v1.0 onthouden; geen jumper op RoomSense 8 (vast 3,3 V), 5 V-sensoren uit Option met uitgangen onder 3,3 V |
 | v0.7 | 12 nov 2026 | Dag/nacht: drempel 150 lux ± 30 lux, vertraging 1 min (nacht) / 5 min (dag), nooit naar dag zolang een eigen zone brandt; sketch v0.3 (TSL2561) |

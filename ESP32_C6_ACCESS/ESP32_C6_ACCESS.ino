@@ -11,6 +11,15 @@
 // Updaten: OTA via http://<ip>/update met bin/ESP32_C6_ACCESS_vX.Y.ino.bin
 //
 // ── VERSIEHISTORIE ──────────────────────────────────────────
+// v0.3.3 (4dec26): BEWEGING PER 10 MIN + ROOD PUNT = NU BEWEGING (beslist 4/12).
+//   - Venster voor m<zone> standaard 600 s i.p.v. 60 s (nog altijd instelbaar 10–600 s in
+//     /settings): m<zone> = aantal PIR-triggers in de laatste 10 min, zodat een log om de 10 min
+//     precies telt wat er sinds de vorige regel gebeurde. Buffer 20 → 100 tijdstempels per zone.
+//     Was het venster al in NVS bewaard (zelf aangepast), dan blijft die waarde.
+//   - Landingspagina: het rode punt op het grondplan en op de tegel staat alleen aan zolang de
+//     PIR NU hoog is (p uit /status_json); het aantal staat ernaast als "N/10 min".
+//   - Label "/min" volgt overal het ingestelde venster ("/10 min", "/min", "/N s").
+//   - /json: geen nieuwe of gewijzigde keys; alleen de betekenis van m<zone> (per venster).
 // v0.3.2 (23nov26): WIFI-HERSTEL NA STROOMPANNE (zoals Dashboard v6.6, HVAC v2.1, ECO v2.1,
 //   S-ENERGY v1.31). Vroeger: lukte WiFi niet binnen 20 s bij de opstart, dan toegangspunt
 //   "ACCESS-<naam>" en checkWiFi() deed daarna NIETS meer (return bij ap_mode) — ook als de STA
@@ -111,7 +120,7 @@
 #error "ACCESS: zet in de Arduino IDE Tools -> USB CDC On Boot op Disabled (seriele monitor via de poort UART)"
 #endif
 
-#define ACCESS_VERSION "v0.3.2"   // enige plaats met het versienummer
+#define ACCESS_VERSION "v0.3.3"   // enige plaats met het versienummer
 
 // ── ZONESLOTS (ACCESS_STANDAARD §1.1) ───────────────────────
 //            slot:      1    2    3    4
@@ -132,7 +141,7 @@ uint32_t pwm_full = 1UL << 14;                   // duty = pwm_full → constant
 #define FADE_STEP_MS 20
 #define I2C_SDA     13                              // v0.3: TSL2561
 #define I2C_SCL     11
-#define MOV_BUF_SIZE 20                             // v0.2.2: tijdstempels per zone (zoals ROOM)
+#define MOV_BUF_SIZE 100                            // v0.3.3: tijdstempels per zone (was 20; venster nu 10 min)
 
 // ── INSTELLINGEN (NVS "access-cfg") ─────────────────────────
 Preferences prefs;
@@ -154,7 +163,7 @@ bool     zone_en[NUM_ZONES]     = { true, true, true, true };   // zone aan/uit
 uint8_t  zone_bright[NUM_ZONES] = { 100, 100, 100, 100 };       // helderheid in AUTO (%)
 uint16_t zone_burn_s[NUM_ZONES] = { 30, 30, 30, 30 };           // brandtijd na de laatste beweging (s)
 uint16_t override_min = 30;                                     // MANUEEL → terug naar AUTO na … min
-uint16_t mov_window_s = 60;                                     // v0.2.2: venster voor m<zone> (s)
+uint16_t mov_window_s = 600;                                    // v0.3.3: venster voor m<zone> (s), was 60
 uint8_t  fade_s = 2;                                            // v0.2.3: dimtijd (s), 0 = direct (ROOM: fade_duration)
 bool     force_night  = true;                                   // dag/nacht zonder (werkende) luxsensor (true = altijd nacht)
 // v0.3: luxsensor en dag/nacht
@@ -334,7 +343,7 @@ void loadSettings() {
     snprintf(k, sizeof(k), "zt%d", z + 1); zone_burn_s[z] = constrain(prefs.getUShort(k, 30), 5, 3600);
   }
   override_min = constrain(prefs.getUShort("ov_min", 30), 1, 240);
-  mov_window_s = constrain(prefs.getUShort("mov_win", 60), 10, 600);
+  mov_window_s = constrain(prefs.getUShort("mov_win", 600), 10, 600);   // v0.3.3: standaard 600
   fade_s       = constrain(prefs.getUChar("fade_s", 2), 0, 10);
   force_night  = prefs.getBool("nf", true);
   lux_en       = prefs.getBool("lux_en", true);
@@ -459,6 +468,14 @@ void pushTrigger(int z) {
     if (mov_times[z][i] < mov_times[z][oldest]) oldest = i;
   }
   mov_times[z][oldest] = now ? now : 1;     // buffer vol: oudste overschrijven
+}
+
+// v0.3.3: label voor het venster van m<zone>: "/10 min", "/min", "/N s"
+const char* movLabel() {
+  static char b[12];
+  if (mov_window_s % 60 == 0) { if (mov_window_s == 60) return "/min"; snprintf(b, sizeof(b), "/%u min", mov_window_s / 60); }
+  else snprintf(b, sizeof(b), "/%u s", mov_window_s);
+  return b;
 }
 
 uint8_t countTriggers(int z) {
@@ -727,7 +744,8 @@ void handleStatus(AsyncWebServerRequest* req) {          // v0.2.4: nu op /advan
             mdns_ok ? (String(mdns_name) + ".local").c_str() : "&mdash;", (int)WiFi.RSSI());
   p->print(F("</table><script>var CODES=["));
   for (int z = 0; z < NUM_ZONES; z++) p->printf("%s'%s'", z ? "," : "", zone_code[z]);
-  p->print(F("];"
+  p->printf("];var WL='%s';", movLabel());
+  p->print(F(
     "function ago(s){return s<0?'<span class=\"dim\">nog niet</span>':(s<120?s+' s':Math.round(s/60)+' min')+' geleden';}"
     "function zs(i,v,b){var c=CODES[i];fetch('/set_zone?z='+c+'&v='+v+(b?'&b='+b:'')).then(upd);}"
     "function upd(){fetch('/status_json').then(r=>r.json()).then(d=>{"
@@ -735,7 +753,7 @@ void handleStatus(AsyncWebServerRequest* req) {          // v0.2.4: nu op /advan
       "document.getElementById('nt').textContent=(d.nt?'nacht':'dag')+' (vast, tot v0.3)';"
       "d.z.forEach((z,i)=>{if(!document.getElementById('p'+i))return;"
         "document.getElementById('p'+i).innerHTML=z.p?'<span class=\"ok\">beweging</span>':'rust';"
-        "document.getElementById('m'+i).innerHTML='<span style=\"display:inline-block;width:10px;height:10px;border-radius:5px;background:'+(z.n?'#c00':'#bbb')+'\"></span> <b>'+z.n+'/min</b> &middot; laatste '+ago(z.a);"
+        "document.getElementById('m'+i).innerHTML='<span style=\"display:inline-block;width:10px;height:10px;border-radius:5px;background:'+(z.n?'#c00':'#bbb')+'\"></span> <b>'+z.n+WL+'</b> &middot; laatste '+ago(z.a);"
         "document.getElementById('b'+i).innerHTML=z.l+' %'+(z.m?' <span class=\"bad\">manueel</span>':(z.k?' <span class=\"ok\">PIR</span>':''))+(z.t?' <span class=\"bad\">TEST</span>':'');"
       "});"
       "d.d.forEach((x,i)=>{"
@@ -760,7 +778,7 @@ void handleLanding(AsyncWebServerRequest* req) {
   for (int z = 0; z < NUM_ZONES; z++) p->printf("%s\"%s\"", z ? "," : "", zoneUsed(z) ? zone_code[z] : "");
   p->print(F("],deuren:["));
   for (int d = 0; d < NUM_DOORS; d++) p->printf("%s\"%s\"", d ? "," : "", door_code[d]);
-  p->print(F("]};</script>"));
+  p->printf("],wl:\"%s\"};</script>", movLabel());   // v0.3.3: label venster
   p->print(FPSTR(LANDING_SCRIPT));
   req->send(p);
 }
