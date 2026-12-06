@@ -11,6 +11,17 @@
 // Updaten: OTA via http://<ip>/update met bin/ESP32_C6_ACCESS_vX.Y.ino.bin
 //
 // ── VERSIEHISTORIE ──────────────────────────────────────────
+// v0.3.5 (6dec26): ZELF LOGGEN NAAR GOOGLE SHEETS (zoals Vakantiehuizen; principe FiDel 4/12:
+//   elke controller logt zelf, het Dashboard toont alleen nog).
+//   - /settings: "Google Script-URL" (leeg = niet loggen) en "Loginterval" (1–60 min, standaard 10).
+//   - Elke loginterval een HTTPS-POST van /json + "ctrl" (naam) + "ver" (versie) naar het Apps Script
+//     (GoogleScript/ACCESS_GoogleScript.gs, sheet "Zarlar ACCESS Log"). Eerste post één interval na de opstart.
+//     Geen doorverwijzing volgen (Apps Script antwoordt 302 na verwerking), timeout 5 s.
+//   - Het bewegingsvenster van m<zone> = het loginterval (de aparte instelling "Venster beweging" is weg):
+//     elke logregel telt precies de triggers sinds de vorige.
+//   - /advanced → Diagnose: Google Sheets (aan/uit, laatste HTTP-code en duur, hoelang geleden, fouten).
+//   - Nieuwe stap in de diagnose-kruimels: "Google Sheets (POST)".
+//   - /json ongewijzigd (de extra velden "ctrl" en "ver" gaan alleen naar het logblad).
 // v0.3.4 (4dec26): OTA-PAGINA ZOALS ROOM v3.6.1 / VAKANTIEHUIZEN v1.13.
 //   - "Nu actief: ACCESS vX · uptime", upload met voortgangsbalk (% en KB), daarna volgt de
 //     pagina zelf de herstart via het nieuwe adres /ver ("versie|uptime_s"): "Terug online:
@@ -118,6 +129,8 @@
 #include <AsyncTCP.h>
 #include <ESPAsyncWebServer.h>
 #include <Update.h>
+#include <WiFiClientSecure.h>      // v0.3.5: Google Sheets (HTTPS)
+#include <HTTPClient.h>
 #include <Preferences.h>
 #include <math.h>                 // v0.2.3: sin() en pow() voor dimmen en gamma
 #include <Wire.h>                 // v0.3: I2C voor de TSL2561
@@ -130,7 +143,7 @@
 #error "ACCESS: zet in de Arduino IDE Tools -> USB CDC On Boot op Disabled (seriele monitor via de poort UART)"
 #endif
 
-#define ACCESS_VERSION "v0.3.4"   // enige plaats met het versienummer
+#define ACCESS_VERSION "v0.3.5"   // enige plaats met het versienummer
 
 // ── ZONESLOTS (ACCESS_STANDAARD §1.1) ───────────────────────
 //            slot:      1    2    3    4
@@ -173,7 +186,10 @@ bool     zone_en[NUM_ZONES]     = { true, true, true, true };   // zone aan/uit
 uint8_t  zone_bright[NUM_ZONES] = { 100, 100, 100, 100 };       // helderheid in AUTO (%)
 uint16_t zone_burn_s[NUM_ZONES] = { 30, 30, 30, 30 };           // brandtijd na de laatste beweging (s)
 uint16_t override_min = 30;                                     // MANUEEL → terug naar AUTO na … min
-uint16_t mov_window_s = 600;                                    // v0.3.3: venster voor m<zone> (s), was 60
+uint16_t mov_window_s = 600;                                    // v0.3.5: = log_min × 60 (venster voor m<zone>)
+// v0.3.5: Google Sheets
+char     gas_url[200] = "";       // Apps Script-webapp-URL; leeg = niet loggen
+uint8_t  log_min      = 10;       // loginterval (min) = bewegingsvenster
 uint8_t  fade_s = 2;                                            // v0.2.3: dimtijd (s), 0 = direct (ROOM: fade_duration)
 bool     force_night  = true;                                   // dag/nacht zonder (werkende) luxsensor (true = altijd nacht)
 // v0.3: luxsensor en dag/nacht
@@ -242,9 +258,9 @@ const char* resetReasonText(esp_reset_reason_t r) {
   }
 }
 
-enum CrumbLoop : uint8_t { CL_NONE = 0, CL_SETUP, CL_WIFI, CL_PIR, CL_OUT, CL_IDLE, CL_LUX, CL_COUNT };
+enum CrumbLoop : uint8_t { CL_NONE = 0, CL_SETUP, CL_WIFI, CL_PIR, CL_OUT, CL_IDLE, CL_LUX, CL_POST, CL_COUNT };
 const char* const CRUMB_LOOP_TXT[CL_COUNT] = {
-  "onbekend", "opstarten (setup)", "WiFi-controle", "PIR lezen", "uitgangen", "wachten (rust)", "luxsensor (I2C)"
+  "onbekend", "opstarten (setup)", "WiFi-controle", "PIR lezen", "uitgangen", "wachten (rust)", "luxsensor (I2C)", "Google Sheets (POST)"
 };
 enum CrumbWeb : uint8_t { CW_NONE = 0, CW_HOME, CW_JSON, CW_SETTINGS, CW_SAVE, CW_OTA, CW_TEST, CW_OTHER, CW_ZONE, CW_ADV, CW_COUNT };
 const char* const CRUMB_WEB_TXT[CW_COUNT] = {
@@ -358,7 +374,9 @@ void loadSettings() {
     snprintf(k, sizeof(k), "zt%d", z + 1); zone_burn_s[z] = constrain(prefs.getUShort(k, 30), 5, 3600);
   }
   override_min = constrain(prefs.getUShort("ov_min", 30), 1, 240);
-  mov_window_s = constrain(prefs.getUShort("mov_win", 600), 10, 600);   // v0.3.3: standaard 600
+  prefs.getString("gas_url", gas_url, sizeof(gas_url));            // v0.3.5
+  log_min      = constrain(prefs.getUChar("log_min", 10), 1, 60);
+  mov_window_s = (uint16_t)log_min * 60;                           // v0.3.5: venster = loginterval
   fade_s       = constrain(prefs.getUChar("fade_s", 2), 0, 10);
   force_night  = prefs.getBool("nf", true);
   lux_en       = prefs.getBool("lux_en", true);
@@ -819,22 +837,60 @@ void handleStatusJson(AsyncWebServerRequest* req) {
 }
 
 // ── WEB: /json (ACCESS_STANDAARD §3.1) ──────────────────────
-void handleJson(AsyncWebServerRequest* req) {
-  crumbW(CW_JSON);
-  char b[420];
-  int n = snprintf(b, sizeof(b), "{\"a\":%lu", (unsigned long)(millis() / 1000));
+// v0.3.5: /json opbouwen (ook voor het logblad). Met log=true komen "ctrl" en "ver" vooraan (alleen naar Sheets).
+int buildJson(char* b, size_t sz, bool log) {
+  int n = log ? snprintf(b, sz, "{\"ctrl\":\"%s\",\"ver\":\"%s\",\"a\":%lu", ctrl_name, ACCESS_VERSION, (unsigned long)(millis() / 1000))
+              : snprintf(b, sz, "{\"a\":%lu", (unsigned long)(millis() / 1000));
   for (int z = 0; z < NUM_ZONES; z++) {             // alleen zones met een code (§3.1)
     if (!zone_code[z][0]) continue;
     char lc[4]; strlcpy(lc, zone_code[z], sizeof(lc));
     for (char* c = lc; *c; c++) if (*c >= 'A' && *c <= 'Z') *c += 'a' - 'A';
-    n += snprintf(b + n, sizeof(b) - n, ",\"m%s\":%d,\"l%s\":%d", lc, motionRecent(z), lc, out_pct[z]);
+    n += snprintf(b + n, sz - n, ",\"m%s\":%d,\"l%s\":%d", lc, motionRecent(z), lc, out_pct[z]);
   }
   uint32_t heap = ESP.getFreeHeap(), total = ESP.getHeapSize();
-  n += snprintf(b + n, sizeof(b) - n,
+  n += snprintf(b + n, sz - n,
     ",\"au\":%d,\"lux\":%ld,\"nt\":%d,\"lb\":%d,\"ac\":%d,\"ad\":%u,\"ae\":%u,\"af\":%u}",
     auto_mode ? 1 : 0, dayNightSource() == 0 ? lux_now : -1L, isNight() ? 1 : 0, dayNightSource(), (int)WiFi.RSSI(), total ? (unsigned)(heap * 100UL / total) : 0,
     (unsigned)ESP.getMaxAllocHeap(), (unsigned)ESP.getMinFreeHeap());
+  return n;
+}
+
+void handleJson(AsyncWebServerRequest* req) {
+  crumbW(CW_JSON);
+  char b[420];
+  buildJson(b, sizeof(b), false);
   req->send(200, "application/json", b);
+}
+
+// ── GOOGLE SHEETS (v0.3.5, zoals Vakantiehuizen postToGoogleSheets) ──
+uint32_t sheets_last = 0;         // millis() van de laatste poging (start: opstart)
+int      sheets_code = 0;         // laatste HTTP-code (0 = nog niet gepost, <0 = verbindingsfout)
+uint32_t sheets_ms   = 0;         // duur van de laatste post
+uint32_t sheets_ok   = 0, sheets_fail = 0;
+
+void postToSheets() {
+  sheets_last = millis();
+  if (!gas_url[0] || ap_mode || WiFi.status() != WL_CONNECTED) return;
+  crumbL(CL_POST);
+  char body[480];
+  buildJson(body, sizeof(body), true);
+  WiFiClientSecure client;
+  client.setInsecure();                                    // Google-certificaat niet vastpinnen (zoals Vakantiehuizen)
+  HTTPClient http;
+  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS); // Apps Script verwerkt de POST en antwoordt 302
+  http.setTimeout(5000);
+  uint32_t t0 = millis();
+  if (!http.begin(client, gas_url)) { sheets_code = -1; sheets_fail++; Serial.println("[Sheets] ongeldige URL"); return; }
+  http.addHeader("Content-Type", "application/json");
+  sheets_code = http.POST((uint8_t*)body, strlen(body));
+  http.end();
+  sheets_ms = millis() - t0;
+  if (sheets_code == 200 || sheets_code == 302 || sheets_code == 303) sheets_ok++; else sheets_fail++;
+  Serial.printf("[Sheets] POST -> HTTP %d (%lu ms, %lu fouten)\n", sheets_code, (unsigned long)sheets_ms, (unsigned long)sheets_fail);
+}
+
+void handleSheets() {   // vanuit loop()
+  if (millis() - sheets_last >= (uint32_t)log_min * 60000UL) postToSheets();
 }
 
 // ── WEB: /settings ──────────────────────────────────────────
@@ -868,8 +924,12 @@ void handleSettings(AsyncWebServerRequest* req) {
               z + 1, zone_bright[z], z + 1, zone_burn_s[z]);
   p->print(F("<tr><td colspan=\"2\" class=\"dim\">Zonecode = de naam van de zone overal (ACCESS1: D, W4, S; ACCESS2: W1, N1; ACCESS3: N2, E). Leeg = slot niet gebruikt.</td></tr>"));
   p->printf("<tr><td>Dimtijd (zacht aan en uit)</td><td><input type=\"number\" name=\"fd\" min=\"0\" max=\"10\" value=\"%u\" style=\"width:5em\"> s <span class=\"dim\">(0 = direct)</span></td></tr>", fade_s);
-  p->printf("<tr><td>Venster beweging (m&lt;zone&gt; = triggers in dit venster)</td><td><input type=\"number\" name=\"mw\" min=\"10\" max=\"600\" value=\"%u\" style=\"width:5em\"> s</td></tr>", mov_window_s);
   p->printf("<tr><td>Override-tijd (MANUEEL → AUTO)</td><td><input type=\"number\" name=\"ov\" min=\"1\" max=\"240\" value=\"%u\" style=\"width:5em\"> min</td></tr>", override_min);
+  p->print(F("</table><h3>Google Sheets</h3><table>"));   // v0.3.5
+  p->printf("<tr><td>Google Script-URL</td><td><input type=\"text\" name=\"gu\" maxlength=\"199\" value=\"%s\" placeholder=\"leeg = niet loggen\"></td></tr>", gas_url);
+  p->printf("<tr><td>Loginterval</td><td><input type=\"number\" name=\"li\" min=\"1\" max=\"60\" value=\"%u\" style=\"width:5em\"> min "
+            "<span class=\"dim\">(= ook het venster voor beweging m&lt;zone&gt;)</span></td></tr>", log_min);
+  p->print(F("<tr><td colspan=\"2\" class=\"dim\">Eén Apps Script voor ACCESS1–3 (sheet \"Zarlar ACCESS Log\"): op elke controller dezelfde URL.</td></tr>"));
   p->print(F("</table><h3>Dag en nacht</h3><table>"));
   p->printf("<tr><td>Luxsensor (TSL2561)</td><td><select name=\"le\"><option value=\"1\"%s>gebruiken</option><option value=\"0\"%s>uit</option></select></td></tr>",
             lux_en ? " selected" : "", lux_en ? "" : " selected");
@@ -906,6 +966,14 @@ void handleSettings(AsyncWebServerRequest* req) {
   p->printf("<tr><td>WiFi</td><td>%s &middot; %d dBm &middot; MAC %s</td></tr>",
             ap_mode ? (ap_rescue ? "nood-AP (router wordt geprobeerd)" : "toegangspunt") : (WiFi.status() == WL_CONNECTED ? "verbonden" : "niet verbonden"),
             (int)WiFi.RSSI(), WiFi.macAddress().c_str());
+  if (!gas_url[0]) p->print(F("<tr><td>Google Sheets</td><td class=\"dim\">uit (geen Script-URL in Settings)</td></tr>"));   // v0.3.5
+  else {
+    uint32_t ago = (millis() - sheets_last) / 1000;
+    if (sheets_code == 0) p->printf("<tr><td>Google Sheets</td><td>aan, elke %u min &middot; eerste post binnen %lu s</td></tr>", log_min, (unsigned long)((uint32_t)log_min * 60 - ago));
+    else p->printf("<tr><td>Google Sheets</td><td>aan, elke %u min &middot; laatste: <span class=\"%s\">HTTP %d</span> in %lu ms, %lu s geleden &middot; %lu OK / %lu fout</td></tr>",
+                   log_min, (sheets_code == 200 || sheets_code == 302 || sheets_code == 303) ? "ok" : "bad", sheets_code,
+                   (unsigned long)sheets_ms, (unsigned long)ago, (unsigned long)sheets_ok, (unsigned long)sheets_fail);
+  }
   if (ota_fail_count)   // v0.3.4
     p->printf("<tr><td>OTA mislukt (sinds opstart)</td><td class=\"bad\">%u &times; &middot; laatste: %s</td></tr>", (unsigned)ota_fail_count, ota_last_fail);
   p->print(F("</table><button class=\"btn red\" onclick=\"if(confirm('Herstarten?'))location.href='/reboot'\">Herstarten</button>"));
@@ -958,7 +1026,14 @@ void handleSave(AsyncWebServerRequest* req) {
     if (req->hasParam(k)) { uint16_t v = constrain(req->getParam(k)->value().toInt(), 5, 3600); if (v != zone_burn_s[z]) { zone_burn_s[z] = v; prefs.putUShort(k, v); } }
   }
   if (req->hasParam("fd")) { uint8_t v = constrain(req->getParam("fd")->value().toInt(), 0, 10); if (v != fade_s) { fade_s = v; prefs.putUChar("fade_s", v); } }
-  if (req->hasParam("mw")) { uint16_t v = constrain(req->getParam("mw")->value().toInt(), 10, 600); if (v != mov_window_s) { mov_window_s = v; prefs.putUShort("mov_win", v); } }
+  if (req->hasParam("li")) {   // v0.3.5: loginterval = bewegingsvenster
+    uint8_t v = constrain(req->getParam("li")->value().toInt(), 1, 60);
+    if (v != log_min) { log_min = v; mov_window_s = (uint16_t)v * 60; prefs.putUChar("log_min", v); }
+  }
+  if (req->hasParam("gu")) {
+    String u = req->getParam("gu")->value(); u.trim();
+    if (u != gas_url) { strlcpy(gas_url, u.c_str(), sizeof(gas_url)); prefs.putString("gas_url", gas_url); }
+  }
   if (req->hasParam("ov")) { uint16_t v = constrain(req->getParam("ov")->value().toInt(), 1, 240); if (v != override_min) { override_min = v; prefs.putUShort("ov_min", v); } }
   if (req->hasParam("le")) { bool v = req->getParam("le")->value() == "1"; if (v != lux_en) { lux_en = v; prefs.putBool("lux_en", v); if (!v) lux_now = -1; } }
   if (req->hasParam("lt")) { uint16_t v = constrain(req->getParam("lt")->value().toInt(), 1, 10000); if (v != lux_thr) { lux_thr = v; prefs.putUShort("lux_thr", v); } }
@@ -1178,6 +1253,7 @@ void setup() {
   Serial.printf("[CFG] %s · IP %s · PWM %u Hz\n", ctrl_name, static_ip, pwm_freq);
   startWiFi();
   setupWeb();
+  sheets_last = millis();               // v0.3.5: eerste post één loginterval na de opstart
 }
 
 void loop() {
@@ -1187,6 +1263,7 @@ void loop() {
   crumbL(CL_PIR);   readPIRs();
   crumbL(CL_OUT);   updateZones(); updateFades();
   crumbL(CL_LUX);   readLux();
+  handleSheets();                       // v0.3.5 (zet zelf de kruimel CL_POST)
   crumbL(CL_IDLE);
   if (restart_requested && (int32_t)(millis() - restart_at) >= 0) {
     for (int z = 0; z < NUM_ZONES; z++) writePwm(z, 0);
