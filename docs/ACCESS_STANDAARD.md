@@ -160,7 +160,7 @@ Per zone: **`m` + zonecode** en **`l` + zonecode**, in kleine letters.
 | `lux` | lux (−1 = geen bron) |
 | `nt` | nacht (1/0) |
 | `lb` | bron dag/nacht: 0 = eigen sensor, 1 = andere ACCESS, 2 = berekend, −1 = nog geen bron (v0.1–v0.2) |
-| `ac`, `ad`, `ae`, `af` | RSSI, heap %, grootste blok, laagste heap (zoals ROOM) |
+| `ac`, `ad`, `ae`, `af` | RSSI (dBm), heap %, grootste blok (KB), laagste heap (KB), zoals ROOM (KB sinds sketch v0.3.7; daarvoor per vergissing bytes) |
 
 Voorbeeld ACCESS1: `{"a":3600,"ms":0,"ls":0,"mw4":0,"lw4":0,"md":3,"ld":80,"au":1,"lux":2,"nt":1,"lb":0,…}`
 

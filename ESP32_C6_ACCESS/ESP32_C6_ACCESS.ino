@@ -11,6 +11,8 @@
 // Updaten: OTA via http://<ip>/update met bin/ESP32_C6_ACCESS_vX.Y.ino.bin
 //
 // ── VERSIEHISTORIE ──────────────────────────────────────────
+// v0.3.7 (6dec26): /json "ae" (grootste blok) en "af" (laagste heap) in KB i.p.v. bytes, zoals ROOM en
+//   ACCESS_STANDAARD §3.1 ("zoals ROOM"). Keys ongewijzigd; alleen de eenheid is rechtgezet (fout sinds v0.1).
 // v0.3.6 (6dec26): GOOGLE SHEETS BEREIKBAAR + DIAGNOSE (eerste test v0.3.5: HTTP -1 na 12 s).
 //   - DNS-reserve bij vast IP zoals ROOM v3.13: WiFi.config(ip, gw, mask, gw, 8.8.8.8) en elke minuut
 //     checkStaticDns(): staat de DNS op 0.0.0.0, dan opnieuw router + 8.8.8.8.
@@ -150,7 +152,7 @@
 #error "ACCESS: zet in de Arduino IDE Tools -> USB CDC On Boot op Disabled (seriele monitor via de poort UART)"
 #endif
 
-#define ACCESS_VERSION "v0.3.6"   // enige plaats met het versienummer
+#define ACCESS_VERSION "v0.3.7"   // enige plaats met het versienummer
 
 // ── ZONESLOTS (ACCESS_STANDAARD §1.1) ───────────────────────
 //            slot:      1    2    3    4
@@ -873,7 +875,7 @@ int buildJson(char* b, size_t sz, bool log) {
   n += snprintf(b + n, sz - n,
     ",\"au\":%d,\"lux\":%ld,\"nt\":%d,\"lb\":%d,\"ac\":%d,\"ad\":%u,\"ae\":%u,\"af\":%u}",
     auto_mode ? 1 : 0, dayNightSource() == 0 ? lux_now : -1L, isNight() ? 1 : 0, dayNightSource(), (int)WiFi.RSSI(), total ? (unsigned)(heap * 100UL / total) : 0,
-    (unsigned)ESP.getMaxAllocHeap(), (unsigned)ESP.getMinFreeHeap());
+    (unsigned)(ESP.getMaxAllocHeap() / 1024), (unsigned)(ESP.getMinFreeHeap() / 1024));   // v0.3.7: KB, zoals ROOM
   return n;
 }
 
