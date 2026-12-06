@@ -1,10 +1,11 @@
 // ============================================================
-// ACCESS CONTROLLER DATA LOGGER - Google Apps Script v1.0
+// ACCESS CONTROLLER DATA LOGGER - Google Apps Script v1.1
 // Ontvangt de POST van de ACCESS-controllers zelf (ACCESS1–3, sketch v0.3.5+):
 // /json + "ctrl" (naam) + "ver" (versie), elk loginterval (standaard 10 min).
 // Sheet "*S-ACCESS_Log", tabblad "Data": één rij per controller per interval.
 // Opbouw zoals het ROOM-script (ESP32C6_ROOMS/GoogleScript, v1.11): keuzelijst in C1, menu, mail bij "geen gegevens".
 //
+// v1.1 (6dec26): "Bron dag/nacht" (lb) als tekst: 0 sensor · 1 andere ACCESS · 2 berekend · -1 vast (instelling).
 // v1.0 (6dec26): eerste versie.
 //
 // ⚠️  DEPLOYMENT (belangrijk):
@@ -22,7 +23,7 @@ const MAX_ROWS    = 20000;     // 3 controllers × 144 rijen/dag ≈ 46 dagen
 const HEADER_ROWS = 2;         // rij 1 = keuzelijst (C1) + titel (D1), rij 2 = kolomtitels
 const FILTER_CELL = "C1";      // keuzelijst controllerfilter
 const CTRL_COL    = 3;         // kolom C = Controller
-const TITEL       = "ACCESS CONTROLLER DATA LOGGER v1.0";
+const TITEL       = "ACCESS CONTROLLER DATA LOGGER v1.1";
 // ============================================================
 
 // Kolomlijst: [titel, JSON-key, soort]
@@ -39,7 +40,7 @@ const COLUMNS = [].concat(
     ["Auto",         "au",   "num0"],    // E  1 = AUTO, 0 = MANUEEL
     ["Nacht",        "nt",   "num0"],    // F
     ["Lux",          "lux",  "lux"],     // G  -1 (geen sensor) → leeg
-    ["Bron dag/nacht","lb",  "leeg"],    // H
+    ["Bron dag/nacht","lb",  "lb"],      // H  v1.1: als tekst (LB_TEKST)
   ],
   ZONES.reduce(function (acc, z) {       // per zone: beweging (triggers in het interval) en licht %
     const k = z[0].toLowerCase();
@@ -55,6 +56,8 @@ const COLUMNS = [].concat(
   ]
 );
 const NCOLS = COLUMNS.length;   // 26
+// v1.1: bron dag/nacht (ACCESS_STANDAARD §3.1, key lb)
+const LB_TEKST = { "0": "sensor", "1": "andere ACCESS", "2": "berekend", "-1": "vast" };
 
 
 // ============================================================
@@ -76,6 +79,7 @@ function doPost(e) {
       const v = data[key];
       if (v === undefined || v === null || v === "") return (kind === "num0") ? 0 : "";
       if (kind === "lux") return Number(v) < 0 ? "" : v;
+      if (kind === "lb") return LB_TEKST[String(v)] || String(v);   // v1.1
       return v;
     });
 
