@@ -11,6 +11,13 @@
 // Updaten: OTA via http://<ip>/update met bin/ESP32_C6_ACCESS_vX.Y.ino.bin
 //
 // ── VERSIEHISTORIE ──────────────────────────────────────────
+// v0.3.6 (6dec26): GOOGLE SHEETS BEREIKBAAR + DIAGNOSE (eerste test v0.3.5: HTTP -1 na 12 s).
+//   - DNS-reserve bij vast IP zoals ROOM v3.13: WiFi.config(ip, gw, mask, gw, 8.8.8.8) en elke minuut
+//     checkStaticDns(): staat de DNS op 0.0.0.0, dan opnieuw router + 8.8.8.8.
+//   - Vóór de post eerst de naam van het Apps Script opzoeken: Diagnose zegt nu of DNS faalt of de
+//     verbinding (TLS/HTTP), met de foutreden in woorden (HTTPClient::errorToString). Regel "DNS" in Diagnose.
+//   - Verbinden geeft het op na 4 s (setConnectTimeout), antwoord na 5 s: minder lang stilstaan bij een fout.
+//   - /settings: naam van de sheet "*S-ACCESS_Log". /json ongewijzigd.
 // v0.3.5 (6dec26): ZELF LOGGEN NAAR GOOGLE SHEETS (zoals Vakantiehuizen; principe FiDel 4/12:
 //   elke controller logt zelf, het Dashboard toont alleen nog).
 //   - /settings: "Google Script-URL" (leeg = niet loggen) en "Loginterval" (1–60 min, standaard 10).
@@ -143,7 +150,7 @@
 #error "ACCESS: zet in de Arduino IDE Tools -> USB CDC On Boot op Disabled (seriele monitor via de poort UART)"
 #endif
 
-#define ACCESS_VERSION "v0.3.5"   // enige plaats met het versienummer
+#define ACCESS_VERSION "v0.3.6"   // enige plaats met het versienummer
 
 // ── ZONESLOTS (ACCESS_STANDAARD §1.1) ───────────────────────
 //            slot:      1    2    3    4
@@ -404,6 +411,17 @@ void startMdns() {                      // v0.3.2: na elke (her)verbinding
   if (mdns_ok) { MDNS.addService("http", "tcp", 80); Serial.printf("[mDNS] http://%s.local\n", mdns_name); }
 }
 
+// v0.3.6: DNS-reserve bij vast IP (zoals ROOM v3.13)
+bool      static_ip_used = false;
+IPAddress static_gw;
+void checkStaticDns() {
+  if (!static_ip_used || WiFi.status() != WL_CONNECTED) return;
+  if (WiFi.dnsIP(0) == IPAddress(0, 0, 0, 0)) {
+    WiFi.setDNS(static_gw, IPAddress(8, 8, 8, 8));
+    Serial.println("[DNS] was 0.0.0.0 → router + 8.8.8.8");
+  }
+}
+
 void startWiFi() {
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);                 // geen modemslaap: stabieler en sneller antwoord
@@ -411,7 +429,8 @@ void startWiFi() {
   IPAddress ip;
   if (ip.fromString(static_ip)) {
     IPAddress gw = ip; gw[3] = 1;
-    WiFi.config(ip, gw, IPAddress(255, 255, 255, 0), gw);
+    WiFi.config(ip, gw, IPAddress(255, 255, 255, 0), gw, IPAddress(8, 8, 8, 8));   // v0.3.6: DNS router + 8.8.8.8
+    static_ip_used = true; static_gw = gw;
   }
   if (wifiConfigured()) {
     WiFi.setAutoReconnect(true);
@@ -450,6 +469,8 @@ void checkWiFi() {
   uint32_t now = millis();
 
   if (WiFi.status() == WL_CONNECTED) {
+    { static uint32_t last_dns = 0;     // v0.3.6: elke minuut
+      if (now - last_dns > 60000UL) { last_dns = now; checkStaticDns(); } }
     if (wifi_lost_since) {
       Serial.printf("[WiFi] Terug verbonden na %lu s: %s\n",
                     (unsigned long)((now - wifi_lost_since) / 1000), WiFi.localIP().toString().c_str());
@@ -464,6 +485,7 @@ void checkWiFi() {
         Serial.println("[WiFi] Nood-AP gesloten");
       }
       startMdns();
+      checkStaticDns();                 // v0.3.6
     }
     return;
   }
@@ -867,6 +889,7 @@ uint32_t sheets_last = 0;         // millis() van de laatste poging (start: opst
 int      sheets_code = 0;         // laatste HTTP-code (0 = nog niet gepost, <0 = verbindingsfout)
 uint32_t sheets_ms   = 0;         // duur van de laatste post
 uint32_t sheets_ok   = 0, sheets_fail = 0;
+char     sheets_err[64] = "";     // v0.3.6: reden van de laatste fout ("" = geen)
 
 void postToSheets() {
   sheets_last = millis();
@@ -874,18 +897,36 @@ void postToSheets() {
   crumbL(CL_POST);
   char body[480];
   buildJson(body, sizeof(body), true);
+  // v0.3.6: eerst de naam opzoeken, zodat de diagnose DNS en verbinding uit elkaar houdt
+  char host[64] = "";
+  const char* h = strstr(gas_url, "://"); h = h ? h + 3 : gas_url;
+  size_t hl = strcspn(h, "/:"); if (hl >= sizeof(host)) hl = sizeof(host) - 1;
+  memcpy(host, h, hl); host[hl] = 0;
+  IPAddress addr;
+  uint32_t t0 = millis();
+  if (!host[0] || !WiFi.hostByName(host, addr)) {
+    sheets_code = -100; sheets_fail++; sheets_ms = millis() - t0;
+    snprintf(sheets_err, sizeof(sheets_err), "DNS: %s niet gevonden", host[0] ? host : "(geen host)");
+    Serial.printf("[Sheets] %s\n", sheets_err);
+    return;
+  }
   WiFiClientSecure client;
   client.setInsecure();                                    // Google-certificaat niet vastpinnen (zoals Vakantiehuizen)
   HTTPClient http;
   http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS); // Apps Script verwerkt de POST en antwoordt 302
+  http.setConnectTimeout(4000);                            // v0.3.6: verbinden max. 4 s
   http.setTimeout(5000);
-  uint32_t t0 = millis();
-  if (!http.begin(client, gas_url)) { sheets_code = -1; sheets_fail++; Serial.println("[Sheets] ongeldige URL"); return; }
+  if (!http.begin(client, gas_url)) { sheets_code = -1; sheets_fail++; strlcpy(sheets_err, "ongeldige URL", sizeof(sheets_err)); Serial.println("[Sheets] ongeldige URL"); return; }
   http.addHeader("Content-Type", "application/json");
   sheets_code = http.POST((uint8_t*)body, strlen(body));
   http.end();
   sheets_ms = millis() - t0;
-  if (sheets_code == 200 || sheets_code == 302 || sheets_code == 303) sheets_ok++; else sheets_fail++;
+  if (sheets_code == 200 || sheets_code == 302 || sheets_code == 303) { sheets_ok++; sheets_err[0] = 0; }
+  else {
+    sheets_fail++;
+    if (sheets_code < 0) snprintf(sheets_err, sizeof(sheets_err), "verbinding: %s", HTTPClient::errorToString(sheets_code).c_str());
+    else snprintf(sheets_err, sizeof(sheets_err), "antwoord HTTP %d", sheets_code);
+  }
   Serial.printf("[Sheets] POST -> HTTP %d (%lu ms, %lu fouten)\n", sheets_code, (unsigned long)sheets_ms, (unsigned long)sheets_fail);
 }
 
@@ -929,7 +970,7 @@ void handleSettings(AsyncWebServerRequest* req) {
   p->printf("<tr><td>Google Script-URL</td><td><input type=\"text\" name=\"gu\" maxlength=\"199\" value=\"%s\" placeholder=\"leeg = niet loggen\"></td></tr>", gas_url);
   p->printf("<tr><td>Loginterval</td><td><input type=\"number\" name=\"li\" min=\"1\" max=\"60\" value=\"%u\" style=\"width:5em\"> min "
             "<span class=\"dim\">(= ook het venster voor beweging m&lt;zone&gt;)</span></td></tr>", log_min);
-  p->print(F("<tr><td colspan=\"2\" class=\"dim\">Eén Apps Script voor ACCESS1–3 (sheet \"Zarlar ACCESS Log\"): op elke controller dezelfde URL.</td></tr>"));
+  p->print(F("<tr><td colspan=\"2\" class=\"dim\">Eén Apps Script voor ACCESS1–3 (sheet \"*S-ACCESS_Log\"): op elke controller dezelfde URL.</td></tr>"));
   p->print(F("</table><h3>Dag en nacht</h3><table>"));
   p->printf("<tr><td>Luxsensor (TSL2561)</td><td><select name=\"le\"><option value=\"1\"%s>gebruiken</option><option value=\"0\"%s>uit</option></select></td></tr>",
             lux_en ? " selected" : "", lux_en ? "" : " selected");
@@ -963,6 +1004,7 @@ void handleSettings(AsyncWebServerRequest* req) {
             (unsigned long)(up / 86400), (unsigned long)(up / 3600 % 24), (unsigned long)(up / 60 % 60), (unsigned long)(up % 60));
   p->printf("<tr><td>Geheugen vrij / laagste / grootste blok</td><td>%u / %u / %u KB</td></tr>",
             (unsigned)(ESP.getFreeHeap() / 1024), (unsigned)(ESP.getMinFreeHeap() / 1024), (unsigned)(ESP.getMaxAllocHeap() / 1024));
+  p->printf("<tr><td>DNS</td><td>%s &middot; %s</td></tr>", WiFi.dnsIP(0).toString().c_str(), WiFi.dnsIP(1).toString().c_str());   // v0.3.6
   p->printf("<tr><td>WiFi</td><td>%s &middot; %d dBm &middot; MAC %s</td></tr>",
             ap_mode ? (ap_rescue ? "nood-AP (router wordt geprobeerd)" : "toegangspunt") : (WiFi.status() == WL_CONNECTED ? "verbonden" : "niet verbonden"),
             (int)WiFi.RSSI(), WiFi.macAddress().c_str());
@@ -973,6 +1015,7 @@ void handleSettings(AsyncWebServerRequest* req) {
     else p->printf("<tr><td>Google Sheets</td><td>aan, elke %u min &middot; laatste: <span class=\"%s\">HTTP %d</span> in %lu ms, %lu s geleden &middot; %lu OK / %lu fout</td></tr>",
                    log_min, (sheets_code == 200 || sheets_code == 302 || sheets_code == 303) ? "ok" : "bad", sheets_code,
                    (unsigned long)sheets_ms, (unsigned long)ago, (unsigned long)sheets_ok, (unsigned long)sheets_fail);
+    if (sheets_err[0]) p->printf("<tr><td>Sheets: laatste fout</td><td class=\"bad\">%s</td></tr>", sheets_err);   // v0.3.6
   }
   if (ota_fail_count)   // v0.3.4
     p->printf("<tr><td>OTA mislukt (sinds opstart)</td><td class=\"bad\">%u &times; &middot; laatste: %s</td></tr>", (unsigned)ota_fail_count, ota_last_fail);
