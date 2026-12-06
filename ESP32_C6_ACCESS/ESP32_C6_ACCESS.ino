@@ -11,6 +11,12 @@
 // Updaten: OTA via http://<ip>/update met bin/ESP32_C6_ACCESS_vX.Y.ino.bin
 //
 // ── VERSIEHISTORIE ──────────────────────────────────────────
+// v0.3.8 (6dec26): DAG/NACHT-BRON ZONDER EIGEN SENSOR. Eerste bron die werkt (lb, contract §3.1):
+//   0 eigen sensor · 1 andere ACCESS (elke 60 s /json van "Dag/nacht van", alleen als die lb=0 heeft;
+//   zijn nt overnemen; geldig 3 min) · 2 zon (opgang/ondergang Zarlardinge 50,78 N 3,84 O, NOAA,
+//   ± marge in min) · -1 vast (instelling). Klok: Date-header van http://www.google.com/generate_204
+//   (geen SNTP: crash met HTTP op core 3.3.12, zie Vakantiehuizen); bij de start en dan elke 6 u,
+//   bij fout elke 5 min opnieuw; geldig 48 u. /advanced: bron, klok, zon op/onder. /json ongewijzigd.
 // v0.3.7 (6dec26): /json "ae" (grootste blok) en "af" (laagste heap) in KB i.p.v. bytes, zoals ROOM en
 //   ACCESS_STANDAARD §3.1 ("zoals ROOM"). Keys ongewijzigd; alleen de eenheid is rechtgezet (fout sinds v0.1).
 // v0.3.6 (6dec26): GOOGLE SHEETS BEREIKBAAR + DIAGNOSE (eerste test v0.3.5: HTTP -1 na 12 s).
@@ -152,7 +158,7 @@
 #error "ACCESS: zet in de Arduino IDE Tools -> USB CDC On Boot op Disabled (seriele monitor via de poort UART)"
 #endif
 
-#define ACCESS_VERSION "v0.3.7"   // enige plaats met het versienummer
+#define ACCESS_VERSION "v0.3.8"   // enige plaats met het versienummer
 
 // ── ZONESLOTS (ACCESS_STANDAARD §1.1) ───────────────────────
 //            slot:      1    2    3    4
@@ -200,7 +206,9 @@ uint16_t mov_window_s = 600;                                    // v0.3.5: = log
 char     gas_url[200] = "";       // Apps Script-webapp-URL; leeg = niet loggen
 uint8_t  log_min      = 10;       // loginterval (min) = bewegingsvenster
 uint8_t  fade_s = 2;                                            // v0.2.3: dimtijd (s), 0 = direct (ROOM: fade_duration)
-bool     force_night  = true;                                   // dag/nacht zonder (werkende) luxsensor (true = altijd nacht)
+bool     force_night  = true;                                   // dag/nacht zonder enige bron (true = altijd nacht)
+char     dn_peer[16]  = "192.168.0.82";                         // v0.3.8: dag/nacht van deze ACCESS (leeg = niet)
+int8_t   sun_marge    = 0;                                      // v0.3.8: nacht = onder + marge .. op - marge (min)
 // v0.3: luxsensor en dag/nacht
 bool     lux_en      = true;      // TSL2561 gebruiken (als hij gevonden wordt)
 uint16_t lux_thr     = 150;       // lichtdrempel (lux)
@@ -267,9 +275,9 @@ const char* resetReasonText(esp_reset_reason_t r) {
   }
 }
 
-enum CrumbLoop : uint8_t { CL_NONE = 0, CL_SETUP, CL_WIFI, CL_PIR, CL_OUT, CL_IDLE, CL_LUX, CL_POST, CL_COUNT };
+enum CrumbLoop : uint8_t { CL_NONE = 0, CL_SETUP, CL_WIFI, CL_PIR, CL_OUT, CL_IDLE, CL_LUX, CL_POST, CL_DN, CL_COUNT };
 const char* const CRUMB_LOOP_TXT[CL_COUNT] = {
-  "onbekend", "opstarten (setup)", "WiFi-controle", "PIR lezen", "uitgangen", "wachten (rust)", "luxsensor (I2C)", "Google Sheets (POST)"
+  "onbekend", "opstarten (setup)", "WiFi-controle", "PIR lezen", "uitgangen", "wachten (rust)", "luxsensor (I2C)", "Google Sheets (POST)", "dag/nacht (klok, ACCESS)"
 };
 enum CrumbWeb : uint8_t { CW_NONE = 0, CW_HOME, CW_JSON, CW_SETTINGS, CW_SAVE, CW_OTA, CW_TEST, CW_OTHER, CW_ZONE, CW_ADV, CW_COUNT };
 const char* const CRUMB_WEB_TXT[CW_COUNT] = {
@@ -388,6 +396,8 @@ void loadSettings() {
   mov_window_s = (uint16_t)log_min * 60;                           // v0.3.5: venster = loginterval
   fade_s       = constrain(prefs.getUChar("fade_s", 2), 0, 10);
   force_night  = prefs.getBool("nf", true);
+  prefs.getString("dn_peer", dn_peer, sizeof(dn_peer));            // v0.3.8
+  sun_marge    = constrain(prefs.getChar("sun_m", 0), -60, 60);
   lux_en       = prefs.getBool("lux_en", true);
   lux_thr      = constrain(prefs.getUShort("lux_thr", 150), 1, 10000);
   lux_hyst     = constrain(prefs.getUShort("lux_hy", 30), 0, 5000);
@@ -681,8 +691,127 @@ void readLux() {                  // om de 2 s
 }
 
 // Bron dag/nacht: 0 = eigen sensor, −1 = geen (vaste instelling)
-int dayNightSource() { return (lux_en && tsl_addr && lux_now >= 0 && millis() - tsl_last_ok < 10000UL) ? 0 : -1; }
-bool isNight() { return dayNightSource() == 0 ? night_state : force_night; }
+bool dayNightSourceOwn() { return lux_en && tsl_addr && lux_now >= 0 && millis() - tsl_last_ok < 10000UL; }
+
+// ── v0.3.8: KLOK (Date-header) EN ZON ───────────────────────
+uint32_t clk_epoch = 0, clk_ms = 0, clk_try = 0;      // UTC-tijd op millis() clk_ms; laatste poging
+bool     clk_tried = false;
+// "Sun, 06 Dec 2026 19:15:00 GMT" → UTC-epoch (0 = fout)
+uint32_t parseHttpDate(const char* d) {
+  static const char* M = "JanFebMarAprMayJunJulAugSepOctNovDec";
+  int dd, yy, hh, mi, ss; char mon[4];
+  if (sscanf(d, "%*3s, %d %3s %d %d:%d:%d", &dd, mon, &yy, &hh, &mi, &ss) != 6) return 0;
+  const char* f = strstr(M, mon); if (!f || yy < 2024) return 0;
+  int mo = (f - M) / 3 + 1;
+  int y = yy - (mo <= 2), era = y / 400, yoe = y - era * 400;             // dagen sinds 1970 (Hinnant)
+  int doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + dd - 1;
+  int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  long days = (long)era * 146097 + doe - 719468;
+  return (uint32_t)(days * 86400L + hh * 3600L + mi * 60L + ss);
+}
+bool clockOk() { return clk_epoch && millis() - clk_ms < 48UL * 3600000UL; }
+uint32_t nowUtc() { return clk_epoch + (millis() - clk_ms) / 1000; }
+void syncClock() {
+  clk_try = millis(); clk_tried = true;
+  if (ap_mode || WiFi.status() != WL_CONNECTED) return;
+  HTTPClient http;
+  const char* keys[] = { "Date" };
+  http.setConnectTimeout(3000); http.setTimeout(3000);
+  if (!http.begin("http://www.google.com/generate_204")) return;
+  http.collectHeaders(keys, 1);
+  int c = http.GET();
+  uint32_t e = c > 0 ? parseHttpDate(http.header("Date").c_str()) : 0;
+  http.end();
+  if (e) { clk_epoch = e; clk_ms = millis(); Serial.printf("[Klok] %lu (UTC)\n", (unsigned long)e); }
+  else Serial.printf("[Klok] mislukt (HTTP %d)\n", c);
+}
+// Zonsopgang/-ondergang (NOAA, zenit 90,833°) in minuten na middernacht UTC; false = geen (pooldag/-nacht)
+bool sunTimes(uint32_t epoch, int& rise, int& set) {
+  const float LAT = 50.78f, LON = 3.84f, R = 0.0174533f;
+  long d1970 = epoch / 86400UL;
+  // dag van het jaar
+  long z = d1970 + 719468, era = z / 146097, doe = z - era * 146097;
+  long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  long doy0 = doe - (365 * yoe + yoe / 4 - yoe / 100);                    // dag sinds 1 maart
+  long mp = (5 * doy0 + 2) / 153, mo = mp < 10 ? mp + 3 : mp - 9;
+  long y = yoe + era * 400 + (mo <= 2);
+  bool leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+  long doy = mo >= 3 ? doy0 + 60 + (leap ? 1 : 0) : doy0 - 305;         // 1 jan = 1
+  float g = 2.0f * PI / (leap ? 366 : 365) * (doy - 1);
+  float eqt = 229.18f * (0.000075f + 0.001868f * cosf(g) - 0.032077f * sinf(g) - 0.014615f * cosf(2 * g) - 0.040849f * sinf(2 * g));
+  float decl = 0.006918f - 0.399912f * cosf(g) + 0.070257f * sinf(g) - 0.006758f * cosf(2 * g) + 0.000907f * sinf(2 * g)
+             - 0.002697f * cosf(3 * g) + 0.00148f * sinf(3 * g);
+  float c = cosf(90.833f * R) / (cosf(LAT * R) * cosf(decl)) - tanf(LAT * R) * tanf(decl);
+  if (c < -1 || c > 1) return false;
+  float ha = acosf(c) / R;
+  rise = (int)lroundf(720 - 4 * (LON + ha) - eqt);
+  set  = (int)lroundf(720 - 4 * (LON - ha) - eqt);
+  return true;
+}
+bool sunNight() {
+  int r, st; uint32_t e = nowUtc();
+  if (!sunTimes(e, r, st)) return force_night;
+  int m = (e % 86400UL) / 60;
+  return m >= st + sun_marge || m < r - sun_marge;
+}
+// Belgische tijd voor de weergave (CET/CEST: laatste zondag maart/oktober 01:00 UTC)
+int beOffsetMin(uint32_t e) {
+  long d = e / 86400L, z = d + 719468, era = z / 146097, doe = z - era * 146097;
+  long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365, y = yoe + era * 400;
+  long doy0 = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy0 + 2) / 153, mo = mp < 10 ? mp + 3 : mp - 9;
+  if (mo <= 2) y++;
+  auto lastSun = [](long yr, int m) -> uint32_t {       // epoch van de laatste zondag van maand m, 01:00 UTC
+    long yy = yr - (m <= 2), er = yy / 400, ye = yy - er * 400;
+    int dom = (m == 3 || m == 10) ? 31 : 30;
+    long dy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + dom - 1;
+    long de = ye * 365 + ye / 4 - ye / 100 + dy, days = er * 146097 + de - 719468;
+    long wd = (days + 4) % 7;                            // 0 = zondag
+    return (uint32_t)((days - wd) * 86400L + 3600L);
+  };
+  return (e >= lastSun(y, 3) && e < lastSun(y, 10)) ? 120 : 60;
+}
+
+// ── v0.3.8: DAG/NACHT VAN EEN ANDERE ACCESS ─────────────────
+uint32_t peer_ok_ms = 0, peer_try = 0; bool peer_nt = true;
+void pollPeer() {
+  if (!dn_peer[0] || !strcmp(dn_peer, static_ip) || ap_mode || WiFi.status() != WL_CONNECTED) return;
+  if (millis() - peer_try < 60000UL && peer_try) return;
+  peer_try = millis();
+  HTTPClient http;
+  char url[40]; snprintf(url, sizeof(url), "http://%s/json", dn_peer);
+  http.setConnectTimeout(1500); http.setTimeout(1500);
+  if (!http.begin(url)) return;
+  if (http.GET() == 200) {
+    String b = http.getString();
+    const char* lb = strstr(b.c_str(), "\"lb\":");
+    const char* nt = strstr(b.c_str(), "\"nt\":");
+    if (lb && nt && atoi(lb + 5) == 0) { peer_nt = atoi(nt + 5) != 0; peer_ok_ms = millis(); }
+  }
+  http.end();
+}
+bool peerOk() { return peer_ok_ms && millis() - peer_ok_ms < 180000UL; }
+
+void handleDayNightSources() {          // vanuit loop()
+  if (dayNightSourceOwn()) return;      // eigen sensor werkt: niets ophalen
+  pollPeer();
+  uint32_t wait = clockOk() ? 6UL * 3600000UL : 300000UL;
+  if (!clk_tried || millis() - clk_try >= wait) syncClock();
+}
+
+int dayNightSource() {
+  if (dayNightSourceOwn()) return 0;
+  if (peerOk()) return 1;
+  if (clockOk()) return 2;
+  return -1;
+}
+bool isNight() {
+  switch (dayNightSource()) {
+    case 0:  return night_state;
+    case 1:  return peer_nt;
+    case 2:  return sunNight();
+    default: return force_night;
+  }
+}
 
 int zoneByCode(const String& c) {
   for (int z = 0; z < NUM_ZONES; z++)
@@ -789,8 +918,18 @@ void handleStatus(AsyncWebServerRequest* req) {          // v0.2.4: nu op /advan
   }
   {
     long lo = (long)lux_thr - lux_hyst, hi = (long)lux_thr + lux_hyst;
+    static const char* BRON[] = { "vast", "sensor", "ACCESS", "zon" };   // v0.3.8: lb -1..2
     p->printf("<tr><td>Dag/nacht</td><td><b>%s</b> (%s) &middot; nacht &le; %ld lux, dag &ge; %ld lux</td></tr>",
-              isNight() ? "nacht" : "dag", dayNightSource() == 0 ? "eigen sensor" : "vaste instelling", lo, hi);
+              isNight() ? "nacht" : "dag", BRON[dayNightSource() + 1], lo, hi);
+    if (clockOk()) {                    // v0.3.8: klok en zon (Belgische tijd)
+      uint32_t e = nowUtc(); int off = beOffsetMin(e), r, st;
+      int m = (int)((e % 86400UL) / 60 + off) % 1440;
+      if (sunTimes(e, r, st))
+        p->printf("<tr><td>Klok &middot; zon</td><td>%02d:%02d &middot; op %02d:%02d &middot; onder %02d:%02d</td></tr>",
+                  m / 60, m % 60, ((r + off) / 60) % 24, (r + off) % 60, ((st + off) / 60) % 24, (st + off) % 60);
+    } else p->print(F("<tr><td>Klok</td><td class=\"dim\">nog niet gezet</td></tr>"));
+    if (dn_peer[0]) p->printf("<tr><td>ACCESS %s</td><td>%s</td></tr>", dn_peer,
+                              peerOk() ? (peer_nt ? "nacht" : "dag") : "geen sensor of onbereikbaar");
     if (dayNightSource() == 0 && dn_since)
       p->printf("<tr><td>Wissel</td><td>naar %s over %lu s, als het zo blijft</td></tr>", night_state ? "dag" : "nacht",
                 (unsigned long)(((night_state ? day_dly_s : night_dly_s) * 1000UL - (millis() - dn_since)) / 1000));
@@ -980,8 +1119,12 @@ void handleSettings(AsyncWebServerRequest* req) {
             "&plusmn; <input type=\"number\" name=\"lh\" min=\"0\" max=\"5000\" value=\"%u\" style=\"width:5em\"> lux</td></tr>", lux_thr, lux_hyst);
   p->printf("<tr><td>Vertraging</td><td>naar nacht <input type=\"number\" name=\"nd\" min=\"0\" max=\"3600\" value=\"%u\" style=\"width:5em\"> s &middot; "
             "naar dag <input type=\"number\" name=\"dd\" min=\"0\" max=\"3600\" value=\"%u\" style=\"width:5em\"> s</td></tr>", night_dly_s, day_dly_s);
-  p->printf("<tr><td>Zonder (werkende) sensor</td><td><select name=\"nf\"><option value=\"1\"%s>altijd nacht (PIR's werken)</option>"
-            "<option value=\"0\"%s>altijd dag (AUTO doet niets)</option></select></td></tr>",
+  p->printf("<tr><td>Dag/nacht van</td><td><input type=\"text\" name=\"dp\" maxlength=\"15\" value=\"%s\" style=\"width:9em\" placeholder=\"leeg = niet\"> "
+            "<span class=\"dim\">(ACCESS met sensor)</span></td></tr>", dn_peer);   // v0.3.8
+  p->printf("<tr><td>Zon: marge</td><td><input type=\"number\" name=\"sm\" min=\"-60\" max=\"60\" value=\"%d\" style=\"width:5em\"> min "
+            "<span class=\"dim\">(+ = later nacht)</span></td></tr>", sun_marge);
+  p->printf("<tr><td>Zonder bron</td><td><select name=\"nf\"><option value=\"1\"%s>altijd nacht</option>"
+            "<option value=\"0\"%s>altijd dag</option></select> <span class=\"dim\">(volgorde: sensor, ACCESS, zon, dit)</span></td></tr>",
             force_night ? " selected" : "", force_night ? "" : " selected");
   p->print(F("</table><h3>Deuren (reed-contacten)</h3><table>"));
   for (int d = 0; d < NUM_DOORS; d++)
@@ -1085,6 +1228,11 @@ void handleSave(AsyncWebServerRequest* req) {
   if (req->hasParam("lh")) { uint16_t v = constrain(req->getParam("lh")->value().toInt(), 0, 5000); if (v != lux_hyst) { lux_hyst = v; prefs.putUShort("lux_hy", v); } }
   if (req->hasParam("nd")) { uint16_t v = constrain(req->getParam("nd")->value().toInt(), 0, 3600); if (v != night_dly_s) { night_dly_s = v; prefs.putUShort("nt_dly", v); } }
   if (req->hasParam("dd")) { uint16_t v = constrain(req->getParam("dd")->value().toInt(), 0, 3600); if (v != day_dly_s) { day_dly_s = v; prefs.putUShort("dg_dly", v); } }
+  if (req->hasParam("dp")) {   // v0.3.8
+    String v = req->getParam("dp")->value(); v.trim();
+    if (v != dn_peer) { strlcpy(dn_peer, v.c_str(), sizeof(dn_peer)); prefs.putString("dn_peer", dn_peer); peer_ok_ms = 0; }
+  }
+  if (req->hasParam("sm")) { int8_t v = constrain(req->getParam("sm")->value().toInt(), -60, 60); if (v != sun_marge) { sun_marge = v; prefs.putChar("sun_m", v); } }
   if (req->hasParam("nf")) { bool v = req->getParam("nf")->value() == "1"; if (v != force_night) { force_night = v; prefs.putBool("nf", v); } }
   for (int d = 0; d < NUM_DOORS; d++) {             // deurcode + betekenis van het contact
     char k[8]; snprintf(k, sizeof(k), "dc%d", d + 1);
@@ -1309,6 +1457,7 @@ void loop() {
   crumbL(CL_OUT);   updateZones(); updateFades();
   crumbL(CL_LUX);   readLux();
   handleSheets();                       // v0.3.5 (zet zelf de kruimel CL_POST)
+  crumbL(CL_DN);    handleDayNightSources();   // v0.3.8
   crumbL(CL_IDLE);
   if (restart_requested && (int32_t)(millis() - restart_at) >= 0) {
     for (int z = 0; z < NUM_ZONES; z++) writePwm(z, 0);
