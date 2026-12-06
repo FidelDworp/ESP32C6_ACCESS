@@ -2,7 +2,7 @@
 // ACCESS CONTROLLER DATA LOGGER - Google Apps Script v1.0
 // Ontvangt de POST van de ACCESS-controllers zelf (ACCESS1–3, sketch v0.3.5+):
 // /json + "ctrl" (naam) + "ver" (versie), elk loginterval (standaard 10 min).
-// Sheet "Zarlar ACCESS Log", tabblad "Data": één rij per controller per interval.
+// Sheet "*S-ACCESS_Log", tabblad "Data": één rij per controller per interval.
 // Opbouw zoals het ROOM-script (ESP32C6_ROOMS/GoogleScript, v1.11): keuzelijst in C1, menu, mail bij "geen gegevens".
 //
 // v1.0 (6dec26): eerste versie.

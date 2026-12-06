@@ -15,7 +15,7 @@
 //   elke controller logt zelf, het Dashboard toont alleen nog).
 //   - /settings: "Google Script-URL" (leeg = niet loggen) en "Loginterval" (1–60 min, standaard 10).
 //   - Elke loginterval een HTTPS-POST van /json + "ctrl" (naam) + "ver" (versie) naar het Apps Script
-//     (GoogleScript/ACCESS_GoogleScript.gs, sheet "Zarlar ACCESS Log"). Eerste post één interval na de opstart.
+//     (GoogleScript/ACCESS_GoogleScript.gs, sheet "*S-ACCESS_Log"). Eerste post één interval na de opstart.
 //     Geen doorverwijzing volgen (Apps Script antwoordt 302 na verwerking), timeout 5 s.
 //   - Het bewegingsvenster van m<zone> = het loginterval (de aparte instelling "Venster beweging" is weg):
 //     elke logregel telt precies de triggers sinds de vorige.
