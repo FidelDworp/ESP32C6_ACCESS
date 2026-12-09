@@ -18,9 +18,9 @@ ACCESS1, 2 en 3 horen samen: ze krijgen **dezelfde sketch** `ESP32_C6_ACCESS` en
 
 | Controller | IP | MAC | Muren | Plaats | Stand |
 |---|---|---|---|---|---|
-| **ACCESS1** | 192.168.0.82 | 58:8C:81:32:26:9C | **Zuid** en **West** | nog te bepalen | 📋 nog te ontwerpen; neemt het werk over van de Photon R8-ACCESS |
-| **ACCESS2** | 192.168.0.83 | — | **Noord** | B&B | 📋 nog te ontwerpen |
-| **ACCESS3** | 192.168.0.84 | — | **Oost** | B&B | 📋 nog te ontwerpen |
+| **ACCESS1** | 192.168.0.82 | 58:8C:81:32:26:9C | **Zuid** en **West** | nog te bepalen | 📋 nog te plaatsen (v0.4); neemt het werk over van de Photon R8-ACCESS |
+| **ACCESS2** | 192.168.0.83 | — | **Noord** | B&B | 📋 nog te bouwen |
+| **ACCESS3** | 192.168.0.84 | 58:8C:81:32:2C:3C | **Oost** (N2, E) | bedradingskast B&B | ✅ sketch v0.3.9 (sinds 3/12; PIR's nog niet aangesloten) |
 
 ## 2. Vandaag: de Photon R8-ACCESS
 
@@ -73,7 +73,7 @@ Sinds Dashboard **v6.4** toont rij 3 de 4 muren rondom het huis, van links naar 
 
 Zolang de bron niet online is (pixel 1 en 5 geel of rood), blijven pixels 2–4 en 6–7 uit.
 
-## 4. Open checkpunten (voor het ontwerp van ACCESS1)
+## 4. Open checkpunten (voor de plaatsing van ACCESS1)
 
 1. **Terraslicht (S) gaat niet aan**, ook niet met de knop in Apple Home (die sinds `server.js` v2.12 wel naar R8-ACCESS stuurt). Andere oorzaak, nog te onderzoeken.
 2. **Koppeling W1 → W2:** volgens de code zet beweging aan W1 ook W2 aan ("tot de W2-PIR hersteld is"), maar het W2-blok zet W2 meteen weer uit zonder eigen beweging. Bij een test op 6/11 bleef `lw2` op 0, terwijl er 4 lampen links en rechts van de voordeur branden. Nagaan welke lampen W1 en welke W2 zijn, en of de koppeling werkt.
@@ -81,20 +81,22 @@ Zolang de bron niet online is (pixel 1 en 5 geel of rood), blijven pixels 2–4 
 
 ## 5. De ACCESS-standaard (ontwerp)
 
-Hardware, gedrag en stappenplan staan in [`docs/ACCESS_STANDAARD.md`](docs/ACCESS_STANDAARD.md) (v0.3, vastgelegd 8/11/2026). Kort:
+Hardware, gedrag en contract staan in [`docs/ACCESS_STANDAARD.md`](docs/ACCESS_STANDAARD.md). Stand en volgende stappen: [`docs/ACCESS_OVERDRACHT.md`](docs/ACCESS_OVERDRACHT.md). Kort:
 
 - **4 zoneslots** op vaste pinnen, identiek op elke controller: PIR-ingang + PWM-uitgang naar een **LED-driver van 300 mA** (2 LED-lampen 9,5 V / 300 mA in serie op 24 V). Sturing op **3,3 V**, zoals de Photon; buffer naar 5 V alleen als een test dat nodig maakt.
 - **Zones:** ACCESS1 = `S`, `W4`, `D` (voordeur) · ACCESS2 = `W1`, `N1` · ACCESS3 = `N2`, `E`. `/json`: `m<zone>`, `l<zone>` (0–100 %), `au`.
 - **AUTO = nacht én beweging**, **MANUEEL** als override (één modus per controller, max. 30 min, instelbaar).
-- **Lux:** één **TSL2561** op de controller met het beste zicht op het daglicht (normaal ACCESS1). De andere lezen de lux via `/json`; valt die weg, dan berekenen ze zelf zonsopgang en -ondergang.
-- Stappen: v0.1 basis → v0.2 zones → v0.3 dag/nacht → v0.4 plaatsen als ACCESS1.
+- **Dag/nacht:** eigen **TSL2561** → dag/nacht van een andere ACCESS met sensor → berekende zon → vaste instelling (v0.3.8).
+- **Portal, Apple Home en logging:** `access.html` op de RPi, 7 lampen + "Auto ACCESS1–3" in Apple Home, eigen post naar Google Sheets ("*S-ACCESS_Log").
+- Volgende stappen: v0.4 plaatsen als ACCESS1 · v0.5 deurcontacten.
 
 ## 6. Mapindeling
 
 | Map | Inhoud |
 |---|---|
 | `README.md` | dit document |
-| `ESP32_C6_ACCESS/` | de sketch (ino + `partitions.csv`) |
+| `ESP32_C6_ACCESS/` | de sketch (ino + `landing.h` + `partitions.csv`) |
+| `GoogleScript/` | Apps Script voor de sheet "*S-ACCESS_Log" |
 | `bin/` | laatste gecompileerde versie, voor OTA via `/update` |
 | `docs/` | `ACCESS_STANDAARD.md` (hardware, gedrag, stappenplan) · `ACCESS_OVERDRACHT.md` (voor een nieuw gesprek met Claude) |
 | `old/` | `R8-ACCESS.ino`: laatste Photon-sketch (6/11/2026, met `JSON_status`). Het origineel blijft in [`PHOTON_ROOMS`](https://github.com/FidelDworp/PHOTON_ROOMS) |
