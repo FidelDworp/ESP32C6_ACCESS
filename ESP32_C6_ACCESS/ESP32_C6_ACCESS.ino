@@ -11,6 +11,10 @@
 // Updaten: OTA via http://<ip>/update met bin/ESP32_C6_ACCESS_vX.Y.ino.bin
 //
 // ── VERSIEHISTORIE ──────────────────────────────────────────
+// v0.3.9 (9dec26): PIR JA/NEE PER ZONE. /settings: "PIR ja/nee" per slot (NVS zp1..4, standaard ja).
+//   Nee: ingang genegeerd + interne pull-down (geen zwevende ingang = geen valse beweging), m<zone> = 0,
+//   AUTO zet de zone niet aan; de zone blijft bedienbaar (tegel, portal, /set_zone). /advanced: "geen PIR".
+//   Aanleiding: ACCESS3 zonder PIR's, IO12 zweefde hoog → E bleef op volle kracht. /json ongewijzigd.
 // v0.3.8 (6dec26): DAG/NACHT-BRON ZONDER EIGEN SENSOR. Eerste bron die werkt (lb, contract §3.1):
 //   0 eigen sensor · 1 andere ACCESS (elke 60 s /json van "Dag/nacht van", alleen als die lb=0 heeft;
 //   zijn nt overnemen; geldig 3 min) · 2 zon (opgang/ondergang Zarlardinge 50,78 N 3,84 O, NOAA,
@@ -158,7 +162,7 @@
 #error "ACCESS: zet in de Arduino IDE Tools -> USB CDC On Boot op Disabled (seriele monitor via de poort UART)"
 #endif
 
-#define ACCESS_VERSION "v0.3.8"   // enige plaats met het versienummer
+#define ACCESS_VERSION "v0.3.9"   // enige plaats met het versienummer
 
 // ── ZONESLOTS (ACCESS_STANDAARD §1.1) ───────────────────────
 //            slot:      1    2    3    4
@@ -198,6 +202,7 @@ char door_code[NUM_DOORS][4] = { "SD", "VD" };
 bool door_closed_low[NUM_DOORS] = { true, true };   // contact gesloten (0 V) = deur dicht
 // v0.2: zones en modus
 bool     zone_en[NUM_ZONES]     = { true, true, true, true };   // zone aan/uit
+bool     pir_en[NUM_ZONES]      = { true, true, true, true };   // v0.3.9: PIR aangesloten (nee = ingang negeren)
 uint8_t  zone_bright[NUM_ZONES] = { 100, 100, 100, 100 };       // helderheid in AUTO (%)
 uint16_t zone_burn_s[NUM_ZONES] = { 30, 30, 30, 30 };           // brandtijd na de laatste beweging (s)
 uint16_t override_min = 30;                                     // MANUEEL → terug naar AUTO na … min
@@ -387,6 +392,7 @@ void loadSettings() {
     snprintf(k, sizeof(k), "zc%d", z + 1);
     if (prefs.isKey(k)) prefs.getString(k, zone_code[z], sizeof(zone_code[z]));
     snprintf(k, sizeof(k), "ze%d", z + 1); zone_en[z]     = prefs.getBool(k, true);
+    snprintf(k, sizeof(k), "zp%d", z + 1); pir_en[z]      = prefs.getBool(k, true);   // v0.3.9
     snprintf(k, sizeof(k), "zb%d", z + 1); zone_bright[z] = constrain(prefs.getUChar(k, 100), 1, 100);
     snprintf(k, sizeof(k), "zt%d", z + 1); zone_burn_s[z] = constrain(prefs.getUShort(k, 30), 5, 3600);
   }
@@ -551,13 +557,16 @@ uint8_t countTriggers(int z) {
   return c;
 }
 bool zoneUsed(int z) { return zone_code[z][0] && zone_en[z]; }
+bool pirUsed(int z)  { return zoneUsed(z) && pir_en[z]; }   // v0.3.9
+// v0.3.9: PIR-ingangen: met PIR geen interne pull (AM312 te zwak, v0.2.1); zonder PIR pull-down (niet zweven)
+void applyPirPins() { for (int z = 0; z < NUM_ZONES; z++) pinMode(PIR_PIN[z], pir_en[z] ? INPUT : INPUT_PULLDOWN); }
 
 void readPIRs() {                       // elke 50 ms
   static uint32_t last = 0;
   if (millis() - last < 50) return;
   last = millis();
   for (int z = 0; z < NUM_ZONES; z++) {
-    bool v = zoneUsed(z) && digitalRead(PIR_PIN[z]) == HIGH;   // v0.2: alleen gebruikte zones
+    bool v = pirUsed(z) && digitalRead(PIR_PIN[z]) == HIGH;    // v0.3.9: alleen zones met PIR
     if (v && !pir_now[z]) { pushTrigger(z); mov_trig[z] = countTriggers(z); }   // v0.2.2
     if (v) { pir_seen[z] = true; pir_last[z] = millis(); }
     pir_now[z] = v;
@@ -566,7 +575,7 @@ void readPIRs() {                       // elke 50 ms
   static uint32_t last_cnt = 0;           // v0.2.2: minstens om de seconde herberekenen (laten zakken)
   if (millis() - last_cnt >= 1000) {
     last_cnt = millis();
-    for (int z = 0; z < NUM_ZONES; z++) mov_trig[z] = zoneUsed(z) ? countTriggers(z) : 0;
+    for (int z = 0; z < NUM_ZONES; z++) mov_trig[z] = pirUsed(z) ? countTriggers(z) : 0;
   }
 }
 
@@ -899,7 +908,7 @@ void handleStatus(AsyncWebServerRequest* req) {          // v0.2.4: nu op /advan
               "<button class=\"btn red\" style=\"padding:4px 10px\" onclick=\"zs(%d,0)\">Uit</button><br>"
               "<input type=\"range\" min=\"1\" max=\"100\" value=\"%d\" id=\"r%d\" style=\"width:90%%\" "
               "oninput=\"document.getElementById('b%d').textContent=this.value+' %%'\" onchange=\"zs(%d,1,this.value)\"></td></tr>",
-              zone_code[z], z + 1, zone_en[z] ? "" : " &middot; uit", PIR_LOC[z], PIR_PIN[z], z, z,
+              zone_code[z], z + 1, !zone_en[z] ? " &middot; uit" : (!pir_en[z] ? " &middot; geen PIR" : ""), PIR_LOC[z], PIR_PIN[z], z, z,
               PWM_LOC[z], PWM_PIN[z], z, out_pct[z], z, z, zone_manual_b[z], z, z, z);
   }
   p->print(F("</table><h3>Deuren</h3><table><tr><th>Ingang</th><th>Deur</th><th>Toestand</th><th>Laatst open</th></tr>"));
@@ -1098,11 +1107,13 @@ void handleSettings(AsyncWebServerRequest* req) {
               "<label><input type=\"radio\" name=\"pol%d\" value=\"1\"%s> 0 V</label> "
               "<label><input type=\"radio\" name=\"pol%d\" value=\"0\"%s> 3,3 V</label><br>"
               "zone <select name=\"ze%d\"><option value=\"1\"%s>aan</option><option value=\"0\"%s>uit</option></select> &middot; "
+              "PIR <select name=\"zp%d\"><option value=\"1\"%s>ja</option><option value=\"0\"%s>nee</option></select> &middot; "
               "helderheid <input type=\"number\" name=\"zb%d\" min=\"1\" max=\"100\" value=\"%u\" style=\"width:4.5em\"> %% &middot; "
               "brandtijd <input type=\"number\" name=\"zt%d\" min=\"5\" max=\"3600\" value=\"%u\" style=\"width:5em\"> s</td></tr>",
               z + 1, PIR_LOC[z], PIR_PIN[z], PWM_LOC[z], PWM_PIN[z], z + 1, zone_code[z],
               z + 1, active_low[z] ? " checked" : "", z + 1, active_low[z] ? "" : " checked",
               z + 1, zone_en[z] ? " selected" : "", zone_en[z] ? "" : " selected",
+              z + 1, pir_en[z] ? " selected" : "", pir_en[z] ? "" : " selected",
               z + 1, zone_bright[z], z + 1, zone_burn_s[z]);
   p->print(F("<tr><td colspan=\"2\" class=\"dim\">Zonecode = de naam van de zone overal (ACCESS1: D, W4, S; ACCESS2: W1, N1; ACCESS3: N2, E). Leeg = slot niet gebruikt.</td></tr>"));
   p->printf("<tr><td>Dimtijd (zacht aan en uit)</td><td><input type=\"number\" name=\"fd\" min=\"0\" max=\"10\" value=\"%u\" style=\"width:5em\"> s <span class=\"dim\">(0 = direct)</span></td></tr>", fade_s);
@@ -1208,6 +1219,8 @@ void handleSave(AsyncWebServerRequest* req) {
     char k[8];
     snprintf(k, sizeof(k), "ze%d", z + 1);
     if (req->hasParam(k)) { bool v = req->getParam(k)->value() == "1"; if (v != zone_en[z]) { zone_en[z] = v; prefs.putBool(k, v); } }
+    snprintf(k, sizeof(k), "zp%d", z + 1);          // v0.3.9
+    if (req->hasParam(k)) { bool v = req->getParam(k)->value() == "1"; if (v != pir_en[z]) { pir_en[z] = v; prefs.putBool(k, v); pir_now[z] = false; applyPirPins(); } }
     snprintf(k, sizeof(k), "zb%d", z + 1);
     if (req->hasParam(k)) { uint8_t v = constrain(req->getParam(k)->value().toInt(), 1, 100); if (v != zone_bright[z]) { zone_bright[z] = v; prefs.putUChar(k, v); } }
     snprintf(k, sizeof(k), "zt%d", z + 1);
@@ -1437,7 +1450,7 @@ void setup() {
   delay(300);
   bootDiagnose();
   loadSettings();
-  for (int z = 0; z < NUM_ZONES; z++) pinMode(PIR_PIN[z], INPUT);   // v0.2.1: geen interne pull (AM312 te zwak); zie standaard §1.1
+  applyPirPins();                       // v0.3.9 (met PIR: INPUT zoals v0.2.1; zonder: pull-down)
   for (int d = 0; d < NUM_DOORS; d++) pinMode(DOOR_PIN[d], INPUT_PULLUP);   // + pull-up op het shield
   delay(5);
   for (int d = 0; d < NUM_DOORS; d++) door_open[d] = door_code[d][0] && doorReadOpen(d);   // begintoestand, telt niet als opening

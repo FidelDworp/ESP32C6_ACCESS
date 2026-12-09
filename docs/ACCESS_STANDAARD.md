@@ -1,6 +1,6 @@
 # ACCESS-standaard (Zarlar buitenverlichting)
 
-*v1.1 — 6 dec 2026 — Filip Delannoy (FiDel). Status: **vastgelegd** (zones, `/json`-keys, gedrag). Wijzigen alleen met akkoord van FiDel. Sketch: **v0.3.3** (zones, AUTO/MANUEEL, dimmen, landingspagina, luxsensor), op het testbord.*
+*v1.2 — 9 dec 2026 — Filip Delannoy (FiDel). Status: **vastgelegd** (zones, `/json`-keys, gedrag). Wijzigen alleen met akkoord van FiDel. Sketch: **v0.3.3** (zones, AUTO/MANUEEL, dimmen, landingspagina, luxsensor), op het testbord.*
 
 **Functie:** de ACCESS-controllers gebruiken dezelfde processor en hetzelfde shield als de room-controllers, maar bedienen de **buitenverlichting rondom het huis**: PIR-sensoren detecteren beweging, en modules met een PWM-ingang dimmen de lichten. De standaardlampen zijn **2 LED's van 9,5 V / 300 mA in serie**, gevoed met 24 V door de modules.
 
@@ -51,7 +51,7 @@ De lampgroepen zijn die van de plattegrond op FiDels tekening *ACCESS-WASPL bedr
 
 ACCESS2 en ACCESS3 staan in de B&B; W1 en N1 zitten in de hoek waar ACCESS2 komt. Windrichtingen in het Engels, zoals op de tekening: **W, S, N, E**.
 
-- PIR-ingangen: rechtstreeks (een AM312 op 3,3 V heeft geen serieweerstand nodig; 1 kΩ mag). **De sketch zet geen interne pull-up of pull-down** (v0.2.1).
+- PIR-ingangen: rechtstreeks (een AM312 op 3,3 V heeft geen serieweerstand nodig; 1 kΩ mag). **De sketch zet geen interne pull-up of pull-down** (v0.2.1). Zone **zonder PIR** (instelling "PIR: nee", v0.3.9): de sketch negeert de ingang en zet de interne pull-down, zodat een open ingang geen valse beweging geeft.
 - **HC-SR501:** voeding 5 V uit **Option 1**, uitgang 3,3 V; **1 kΩ in serie** op de signaalader. Komt er ooit een PIR op **IO3**: niet groter dan 1 kΩ, want IO3 heeft op het shield een 4,7 kΩ pull-up voor de T-BUS (overgenomen uit het geschrapte §5 van `ESP32C6_ROOMS/docs/aansluitingen.md`, 25/11).
 - **Per PIR-lijn een pull-down van 470 kΩ – 1 MΩ** naar GND op het Optionix-plaatje (aanbevolen, 12/11): houdt een losse of gebroken kabel op 0 V. De AM312 heeft een zwakke uitgang (gedraagt zich als ±tientallen kΩ): met de interne pull-down van ±45 kΩ haalde hij maar 1,63 V (v0.2, test 12/11), te weinig voor "hoog" (±2,5 V). Met 470 kΩ – 1 MΩ blijft hij ±3 V. Een HC-SR501 werkt met elke waarde.
 - Een gebruikte zone zonder aangesloten PIR (bv. op het testbord): in `/settings` op **uit** zetten, dan wordt de ingang niet gelezen.
@@ -248,6 +248,7 @@ PIR slot 1 → IO5, slot 2 → IO12, slot 3 → IO2, slot 4 → IO7; deurcontact
 
 | Versie | Datum | Wat |
 |---|---|---|
+| v1.2 | 9 dec 2026 | Zone zonder PIR ("PIR: nee", interne pull-down); sketch v0.3.9 |
 | v1.1 | 6 dec 2026 | §2.2: dag/nacht-bronnen in volgorde sensor → andere ACCESS → zon (klok via Date-header, geen SNTP) → vast; `lb` 1 en 2; `ae`/`af` in KB; sketch v0.3.8 |
 | v1.0 | 4 dec 2026 | `m<zone>` = triggers per 10 min (venster 600 s), rood punt op de landingspagina = PIR nu hoog; portal toont het aantal (§3.1, §6.3); sketch v0.3.3 |
 | v0.9 | 4 dec 2026 | Gemeten signaalniveaus van radar, AM312 en HC-SR501 op ACCESS3, rechtstreeks en via de PIReX (§1.1.1) |
