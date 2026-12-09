@@ -31,6 +31,8 @@ Dit document start een nieuw gesprek met Claude over de buitenverlichting. Ontwe
 3. **ACCESS2** bouwen.
 4. **Open:** de LED pulseert bij lage waarden (0–20 %) tijdens trage dimtijden (10 s); vermoedelijk de driver: test vaste lage waarden met dimtijd 0 en PWM 250/500/2000 Hz. De post naar Google blokkeert de loop ±1–2 s (fades staan even stil): opvolgen.
 
+5. **Apple Home: elk element een apart toestel (FiDel 9/12).** Elke lamp, sensor of schakelaar van een room of systeem verschijnt als **apart toestel met eigen naam**, niet als onderdeel van één samengesteld toestel (Apple toont de namen van onderdelen niet). Gedaan: buitenlichten (bridge v0.9.1), B&B (bridge v0.10, `apart: true` in `ROOMS_APPLE`). De bridge staat in de umbrella-repo (`matterbridge-zarlar`). **ACCESS: in orde** (7 zones en 3 Auto-schakelaars als aparte toestellen). Nieuwe zones of deurcontacten (v0.5) ook als aparte toestellen.
+
 ## 3. Lessen uit deze repo
 
 - **Vast IP:** DNS = router + 8.8.8.8 en elke minuut nakijken, anders faalt HTTPS naar Google (HTTP −1 na 12 s; v0.3.6). Geldt voor elke sketch met vast IP (overkoepelende overdracht §1).
