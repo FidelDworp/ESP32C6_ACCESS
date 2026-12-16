@@ -11,6 +11,7 @@
 // Opbouw (zie handleLanding() in ESP32_C6_ACCESS.ino):
 //   LANDING_KOP + naam + LANDING_MIDDEN + <script>var CFG={...}</script> + LANDING_SCRIPT
 // Gebruikt alleen bestaande adressen: /status_json, /set_zone.
+// v0.3.10: modusknop → /set_zone?auto=1; uit = zone manueel uit (blijft uit tot de override-tijd).
 // v0.3.3: rood punt = PIR nu hoog (z.p); aantal per venster met label CFG.wl ("/10 min").
 // ============================================================================
 #pragma once
@@ -117,7 +118,6 @@ function ververs(){if(bezig)return;fetch('/status_json?'+Date.now(),{cache:'no-s
 function knop(u){bezig=1;fetch(u).then(function(){bezig=0;ververs();}).catch(function(){bezig=0;});}
 function wissel(c){var i=slot(c);if(i<0||!laatst||!laatst.z[i])return;knop('/set_zone?z='+c+'&v='+(laatst.z[i].l>0?0:1));}
 function dim(c,v){knop('/set_zone?z='+c+(v>0?'&v=1&b='+v:'&v=0'));}
-function naarAuto(){if(!laatst||laatst.au)return;
- for(var i=0;i<laatst.z.length;i++)if(laatst.z[i].m&&CFG.codes[i]){knop('/set_zone?z='+CFG.codes[i]+'&v=0');return;}}
+function naarAuto(){if(!laatst||laatst.au)return;knop('/set_zone?auto=1');}   // v0.3.10
 $('ver').textContent=CFG.ver||'';bouw();ververs();setInterval(ververs,2000);
 </script></body></html>)HTML";

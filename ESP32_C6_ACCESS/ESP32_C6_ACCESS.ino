@@ -11,6 +11,13 @@
 // Updaten: OTA via http://<ip>/update met bin/ESP32_C6_ACCESS_vX.Y.ino.bin
 //
 // ── VERSIEHISTORIE ──────────────────────────────────────────
+// v0.3.10 (16dec26): MANUEEL PER ZONE + "UIT" BLIJFT UIT + PIR DIE BLIJFT HANGEN (FiDel 16/12, keuze b).
+//   - /set_zone v=0: zone uit en blijft uit tot de override-tijd (was: zone uit + hele controller AUTO).
+//     v=1: zone aan (zoals voorheen). Manueel geldt nu PER ZONE met een eigen override-tijd; de andere
+//     zones blijven op AUTO. au (/json) = 1 als geen enkele zone manueel staat.
+//   - Terug naar AUTO: nieuw /set_zone?auto=1 (alle zones). Portal en server.js v2.15 gebruiken dat.
+//   - PIR-ingang langer dan 5 min onafgebroken hoog → genegeerd tot hij weer laag wordt (lamp dooft na
+//     de brandtijd). /advanced: "blijft hoog". Aanleiding: lijnen E en N2 bleven uren hoog (16/12).
 // v0.3.9 (9dec26): PIR JA/NEE PER ZONE. /settings: "PIR ja/nee" per slot (NVS zp1..4, standaard ja).
 //   Nee: ingang genegeerd + interne pull-down (geen zwevende ingang = geen valse beweging), m<zone> = 0,
 //   AUTO zet de zone niet aan; de zone blijft bedienbaar (tegel, portal, /set_zone). /advanced: "geen PIR".
@@ -162,7 +169,7 @@
 #error "ACCESS: zet in de Arduino IDE Tools -> USB CDC On Boot op Disabled (seriele monitor via de poort UART)"
 #endif
 
-#define ACCESS_VERSION "v0.3.9"   // enige plaats met het versienummer
+#define ACCESS_VERSION "v0.3.10"   // enige plaats met het versienummer
 
 // ── ZONESLOTS (ACCESS_STANDAARD §1.1) ───────────────────────
 //            slot:      1    2    3    4
@@ -231,7 +238,10 @@ uint8_t  mov_trig[NUM_ZONES]  = { 0, 0, 0, 0 };    // triggers in het venster (m
 bool     door_open[NUM_DOORS]  = { false, false };   // ontdenderde toestand
 // v0.2: modus en zonetoestand
 bool     auto_mode = true;                           // au: true = AUTO, false = MANUEEL
-uint32_t override_until = 0;                         // millis waarop MANUEEL afloopt
+uint32_t zone_ovr_until[NUM_ZONES] = { 0, 0, 0, 0 };  // v0.3.10: millis waarop MANUEEL van deze zone afloopt
+bool     pir_stuck[NUM_ZONES]      = { false, false, false, false };   // v0.3.10: > 5 min hoog → negeren
+uint32_t pir_high_since[NUM_ZONES] = { 0, 0, 0, 0 };
+#define PIR_STUCK_MS 300000UL
 bool     zone_manual[NUM_ZONES]   = { false, false, false, false };  // manueel aan
 uint8_t  zone_manual_b[NUM_ZONES] = { 100, 100, 100, 100 };
 bool     pir_lit[NUM_ZONES]       = { false, false, false, false };  // brandt door een PIR
@@ -566,7 +576,14 @@ void readPIRs() {                       // elke 50 ms
   if (millis() - last < 50) return;
   last = millis();
   for (int z = 0; z < NUM_ZONES; z++) {
-    bool v = pirUsed(z) && digitalRead(PIR_PIN[z]) == HIGH;    // v0.3.9: alleen zones met PIR
+    bool raw = pirUsed(z) && digitalRead(PIR_PIN[z]) == HIGH;  // v0.3.9: alleen zones met PIR
+    if (raw) {                                                   // v0.3.10: blijft de lijn hangen?
+      if (!pir_high_since[z]) pir_high_since[z] = millis() | 1;
+      else if (!pir_stuck[z] && millis() - pir_high_since[z] > PIR_STUCK_MS) {
+        pir_stuck[z] = true; Serial.printf("[PIR] %s blijft hoog: genegeerd\n", zone_code[z]);
+      }
+    } else { pir_high_since[z] = 0; pir_stuck[z] = false; }
+    bool v = raw && !pir_stuck[z];
     if (v && !pir_now[z]) { pushTrigger(z); mov_trig[z] = countTriggers(z); }   // v0.2.2
     if (v) { pir_seen[z] = true; pir_last[z] = millis(); }
     pir_now[z] = v;
@@ -830,7 +847,7 @@ int zoneByCode(const String& c) {
 
 void backToAuto(const char* why) {
   auto_mode = true;
-  for (int z = 0; z < NUM_ZONES; z++) zone_manual[z] = false;
+  for (int z = 0; z < NUM_ZONES; z++) zone_manual[z] = false;   // v0.3.10: alle zones
   Serial.printf("[MODUS] AUTO (%s)\n", why);
 }
 
@@ -839,15 +856,22 @@ void updateZones() {                    // elke 50 ms, na readPIRs()
   if (millis() - last < 50) return;
   last = millis();
   uint32_t now = millis();
-  if (!auto_mode && (int32_t)(now - override_until) >= 0) backToAuto("override-tijd voorbij");
+  bool any = false;                       // v0.3.10: override per zone
+  for (int z = 0; z < NUM_ZONES; z++) {
+    if (zone_manual[z] && (int32_t)(now - zone_ovr_until[z]) >= 0) {
+      zone_manual[z] = false; Serial.printf("[MODUS] %s terug AUTO (override-tijd voorbij)\n", zone_code[z]);
+    }
+    if (zone_manual[z]) any = true;
+  }
+  auto_mode = !any;
   bool night = isNight();
   for (int z = 0; z < NUM_ZONES; z++) {
     int target = 0;
     if (zoneUsed(z)) {
-      if (pir_now[z] && auto_mode && night) {               // AUTO: beweging + nacht
+      if (pir_now[z] && !zone_manual[z] && night) {          // AUTO (deze zone): beweging + nacht
         pir_lit[z] = true;
         pir_off_at[z] = now + (uint32_t)zone_burn_s[z] * 1000UL;
-      } else if (pir_now[z] && pir_lit[z]) {                // brandt al: brandtijd verlengen
+      } else if (pir_now[z] && pir_lit[z] && !zone_manual[z]) {   // brandt al: brandtijd verlengen
         pir_off_at[z] = now + (uint32_t)zone_burn_s[z] * 1000UL;
       }
       if (pir_lit[z] && (int32_t)(now - pir_off_at[z]) >= 0) pir_lit[z] = false;
@@ -957,7 +981,7 @@ void handleStatus(AsyncWebServerRequest* req) {          // v0.2.4: nu op /advan
       "document.getElementById('mo').innerHTML=d.au?'AUTO':'<span class=\"bad\">MANUEEL</span> (nog '+Math.ceil(d.ov/60)+' min)';"
       "document.getElementById('nt').textContent=(d.nt?'nacht':'dag')+' (vast, tot v0.3)';"
       "d.z.forEach((z,i)=>{if(!document.getElementById('p'+i))return;"
-        "document.getElementById('p'+i).innerHTML=z.p?'<span class=\"ok\">beweging</span>':'rust';"
+        "document.getElementById('p'+i).innerHTML=z.st?'<span class=\"bad\">blijft hoog</span>':(z.p?'<span class=\"ok\">beweging</span>':'rust');"
         "document.getElementById('m'+i).innerHTML='<span style=\"display:inline-block;width:10px;height:10px;border-radius:5px;background:'+(z.n?'#c00':'#bbb')+'\"></span> <b>'+z.n+WL+'</b> &middot; laatste '+ago(z.a);"
         "document.getElementById('b'+i).innerHTML=z.l+' %'+(z.m?' <span class=\"bad\">manueel</span>':(z.k?' <span class=\"ok\">PIR</span>':''))+(z.t?' <span class=\"bad\">TEST</span>':'');"
       "});"
@@ -993,16 +1017,17 @@ void handleStatusJson(AsyncWebServerRequest* req) {
   char b[700];
   int n = snprintf(b, sizeof(b), "{\"z\":[");
   for (int z = 0; z < NUM_ZONES; z++)
-    n += snprintf(b + n, sizeof(b) - n, "%s{\"p\":%d,\"a\":%ld,\"n\":%lu,\"l\":%d,\"m\":%d,\"k\":%d,\"t\":%d}", z ? "," : "",
+    n += snprintf(b + n, sizeof(b) - n, "%s{\"p\":%d,\"a\":%ld,\"n\":%lu,\"l\":%d,\"m\":%d,\"k\":%d,\"t\":%d,\"st\":%d}", z ? "," : "",
                   pir_now[z] ? 1 : 0, pir_seen[z] ? (long)((millis() - pir_last[z]) / 1000) : -1L,
                   (unsigned long)mov_trig[z], out_pct[z], zone_manual[z] ? 1 : 0, pir_lit[z] ? 1 : 0,
-                  test_pct[z] >= 0 ? 1 : 0);
+                  test_pct[z] >= 0 ? 1 : 0, pir_stuck[z] ? 1 : 0);
   n += snprintf(b + n, sizeof(b) - n, "],\"d\":[");
   for (int d = 0; d < NUM_DOORS; d++)
     n += snprintf(b + n, sizeof(b) - n, "%s{\"c\":%d,\"o\":%d,\"a\":%ld,\"n\":%lu}", d ? "," : "",
                   door_code[d][0] ? 1 : 0, door_open[d] ? 1 : 0,
                   door_seen[d] ? (long)((millis() - door_last[d]) / 1000) : -1L, (unsigned long)door_count[d]);
-  long ov = auto_mode ? 0 : (long)((int32_t)(override_until - millis()) / 1000);
+  long ov = 0;                          // v0.3.10: langste resterende override van de zones
+  for (int z = 0; z < NUM_ZONES; z++) if (zone_manual[z]) { long r = (long)((int32_t)(zone_ovr_until[z] - millis()) / 1000); if (r > ov) ov = r; }
   snprintf(b + n, sizeof(b) - n, "],\"w\":%d,\"au\":%d,\"ov\":%ld,\"nt\":%d,\"lux\":%ld,\"lb\":%d}", (int)WiFi.RSSI(),
            auto_mode ? 1 : 0, ov < 0 ? 0 : ov, isNight() ? 1 : 0, dayNightSource() == 0 ? lux_now : -1L, dayNightSource());
   req->send(200, "application/json", b);
@@ -1380,19 +1405,22 @@ void setupWeb() {
   // v0.2: bediening (contract, standaard §3.1): /set_zone?z=<zone>&v=1|0[&b=0..100]
   server.on("/set_zone", HTTP_GET, [](AsyncWebServerRequest* req) {
     crumbW(CW_ZONE);
-    if (!req->hasParam("z") || !req->hasParam("v")) { req->send(400, "text/plain", "z=<zone>&v=1|0[&b=0..100]"); return; }
+    if (req->hasParam("auto") && req->getParam("auto")->value() == "1") {   // v0.3.10: alle zones terug AUTO
+      for (int i = 0; i < NUM_ZONES; i++) test_pct[i] = -1;
+      backToAuto("commando auto=1");
+      req->send(200, "text/plain", "OK"); return;
+    }
+    if (!req->hasParam("z") || !req->hasParam("v")) { req->send(400, "text/plain", "z=<zone>&v=1|0[&b=0..100] of auto=1"); return; }
     int z = zoneByCode(req->getParam("z")->value());
     if (z < 0 || !zone_en[z]) { req->send(404, "text/plain", "zone onbekend of uit"); return; }
     for (int i = 0; i < NUM_ZONES; i++) test_pct[i] = -1;   // een echte opdracht stopt elke test
-    if (req->getParam("v")->value() == "1") {
-      uint8_t b = req->hasParam("b") ? constrain(req->getParam("b")->value().toInt(), 0, 100) : zone_bright[z];
-      zone_manual[z] = true; zone_manual_b[z] = b;
-      auto_mode = false; override_until = millis() + (uint32_t)override_min * 60000UL;
-      Serial.printf("[MODUS] MANUEEL: %s aan op %u %% (%u min)\n", zone_code[z], b, override_min);
-    } else {
-      zone_manual[z] = false; pir_lit[z] = false;
-      backToAuto("zone manueel uit");
-    }
+    bool aan = req->getParam("v")->value() == "1";
+    uint8_t b = aan ? (req->hasParam("b") ? constrain(req->getParam("b")->value().toInt(), 0, 100) : zone_bright[z]) : 0;
+    zone_manual[z] = true; zone_manual_b[z] = b;            // v0.3.10: aan én uit = manueel voor deze zone
+    if (!aan) pir_lit[z] = false;
+    zone_ovr_until[z] = millis() + (uint32_t)override_min * 60000UL;
+    auto_mode = false;
+    Serial.printf("[MODUS] MANUEEL: %s %s %u %% (%u min)\n", zone_code[z], aan ? "aan op" : "uit", b, override_min);
     req->send(200, "text/plain", "OK");
   });
   server.on("/reboot", HTTP_GET, [](AsyncWebServerRequest* req) {

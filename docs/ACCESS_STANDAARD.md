@@ -1,6 +1,6 @@
 # ACCESS-standaard (Zarlar buitenverlichting)
 
-*v1.2 — 9 dec 2026 — Filip Delannoy (FiDel). Status: **vastgelegd** (zones, `/json`-keys, gedrag). Wijzigen alleen met akkoord van FiDel. Sketch: **v0.3.3** (zones, AUTO/MANUEEL, dimmen, landingspagina, luxsensor), op het testbord.*
+*v1.3 — 16 dec 2026 — Filip Delannoy (FiDel). Status: **vastgelegd** (zones, `/json`-keys, gedrag). Wijzigen alleen met akkoord van FiDel. Sketch: **v0.3.3** (zones, AUTO/MANUEEL, dimmen, landingspagina, luxsensor), op het testbord.*
 
 **Functie:** de ACCESS-controllers gebruiken dezelfde processor en hetzelfde shield als de room-controllers, maar bedienen de **buitenverlichting rondom het huis**: PIR-sensoren detecteren beweging, en modules met een PWM-ingang dimmen de lichten. De standaardlampen zijn **2 LED's van 9,5 V / 300 mA in serie**, gevoed met 24 V door de modules.
 
@@ -119,7 +119,7 @@ Zonecodes in `/settings`: ACCESS1 slot 1 `D`, 2 `W4`, 3 `S` · ACCESS2 slot 1 `W
 | Modus | Wat |
 |---|---|
 | **AUTO** (standaard) | **Beslist: nacht én beweging** (zoals de ROOM-sketch: donker én beweging). Licht aan op de ingestelde helderheid, uit na de brandtijd sinds de laatste beweging. Overdag gebeurt er niets |
-| **MANUEEL** (override) | **Beslist 8/11:** een zone manueel aan, dag of nacht. **Eén modus voor de hele controller** (`au`), zoals R8. Na de override-tijd (standaard **30 min**, instelbaar) of bij manueel uit: terug naar AUTO. Lampen die door een PIR aan gingen, gaan ook in MANUEEL uit na hun brandtijd |
+| **MANUEEL** (override) | **Per zone** (FiDel 16/12, sketch v0.3.10; was één modus per controller sinds 8/11): een zone manueel **aan** (dag of nacht, met helderheid) of manueel **uit**; die zone blijft zo tot haar override-tijd voorbij is (standaard **30 min**, instelbaar), de andere zones blijven op AUTO. Terug naar AUTO: na de override-tijd of met `/set_zone?auto=1` (alle zones). |
 
 **Dimmen (beslist 12/11, sketch v0.2.3):** elke wijziging van helderheid loopt zacht over één **dimtijd** per controller (0–10 s, standaard 2 s, zoals ROOM), met een sinuscurve. De helderheid in % volgt een **gammacurve 2,2** (wat het oog ziet). `l<zone>` in `/json` is de doelhelderheid.
 
@@ -144,7 +144,7 @@ De bron die in gebruik is, staat in de UI en in `/json`.
 
 - **Eén sketch** `ESP32_C6_ACCESS`, zelfde basis als de andere ESP32-sketches: vast IP, mDNS (`access1.local` …), `/settings`, `/update` (OTA), Diagnose (herstartreden, geheugen, WiFi), geen Matter.
 - **Landingspagina "/"** (`landing.h`, sinds v0.2.4): één pagina voor alle ACCESS-controllers met een vereenvoudigd grondplan (alle 7 zones en 4 deuren op een vaste plaats per code); elke controller kleurt en bedient alleen zijn eigen zones en deuren. Omschrijvingen: D voordeur · W4 veldkant · S terras · W1 parking · N1 puntgevel rechts · N2 puntgevel links · E binnenplaats. Technische pagina: `/advanced`.
-- **RPi-portal** (`server.js` v2.13): kaarten Buiten 1/2/3 en `access.html?id=1|2|3`, op basis van `/json` en `/set_zone`.
+- **RPi-portal** (`server.js` v2.16): kaart Buiten en `access.html` (alle zones op één grondplan), op basis van `/json` en `/set_zone`; `POST /api/set/accessN {auto:1}` → `/set_zone?auto=1`. Apple Home: 7 lampen + "Auto ACCESS1–3" (plugin v0.9.1).
 - **Apple Home** via de RPi-bridge (`server.js`), zoals nu voor R8-ACCESS.
 - **Dashboard:** rij 3 (de 4 muren) leest later `/json` van ACCESS1–3 in plaats van de Photon, met de muurletters **W·S·N·E** (nu W·Z·N·O). Eigen Dashboard-versie, eigen GO.
 - **De lux in `/json`**, zodat ook het Dashboard, de ECO en anderen hem kunnen lezen. Daarmee is een aparte OUTSIDE-controller (.72) waarschijnlijk overbodig.
@@ -159,7 +159,7 @@ Per zone: **`m` + zonecode** en **`l` + zonecode**, in kleine letters.
 | `a` | uptime (s) |
 | `m<zone>` | **beweging: aantal PIR-triggers in de laatste 10 min** (glijdend venster, standaard 600 s, instelbaar 10–600 s; beslist 4/12, was per minuut sinds 12/11); 0 = rust. Zelfde venster als het log (om de 10 min): `ms`, `mw4`, `md` (ACCESS1) · `mw1`, `mn1` (ACCESS2) · `mn2`, `me` (ACCESS3) |
 | `l<zone>` | licht nu, helderheid 0–100 %: `ls`, `lw4`, `ld` · `lw1`, `ln1` · `ln2`, `le` |
-| `au` | modus van de controller: 1 = AUTO, 0 = MANUEEL |
+| `au` | 1 = alle zones op AUTO, 0 = minstens één zone manueel (sinds v0.3.10) |
 | `lux` | lux (−1 = geen bron) |
 | `nt` | nacht (1/0) |
 | `lb` | bron dag/nacht: 0 = eigen sensor, 1 = andere ACCESS, 2 = berekend (zon), −1 = vast (instelling) (1 en 2 sinds v0.3.8) |
@@ -167,7 +167,7 @@ Per zone: **`m` + zonecode** en **`l` + zonecode**, in kleine letters.
 
 Voorbeeld ACCESS1: `{"a":3600,"ms":0,"ls":0,"mw4":0,"lw4":0,"md":3,"ld":80,"au":1,"lux":2,"nt":1,"lb":0,…}`
 
-Bediening: `/set_zone?z=<zone>&v=1` (manueel aan, controller naar MANUEEL), `v=0` (uit, terug naar AUTO), optioneel `&b=0..100` (helderheid). Bv. `/set_zone?z=D&v=1&b=60`.
+Bediening: `/set_zone?z=<zone>&v=1` (manueel aan), `v=0` (manueel uit: blijft uit tot de override-tijd; tot v0.3.9 was dit "uit + terug naar AUTO"), optioneel `&b=0..100` (helderheid). Bv. `/set_zone?z=D&v=1&b=60`. **Terug naar AUTO:** `/set_zone?auto=1` (v0.3.10). Een PIR-ingang die > 5 min onafgebroken hoog blijft, wordt genegeerd tot hij weer laag wordt (v0.3.10).
 
 Alleen om te testen, **geen contract**: `/set_test?z=1..4&b=0..100` zet een zoneslot tijdelijk op een helderheid (niet bewaard; sinds v0.1).
 
@@ -248,6 +248,7 @@ PIR slot 1 → IO5, slot 2 → IO12, slot 3 → IO2, slot 4 → IO7; deurcontact
 
 | Versie | Datum | Wat |
 |---|---|---|
+| v1.3 | 16 dec 2026 | MANUEEL per zone, `v=0` = manueel uit, `/set_zone?auto=1`, `au` = alle zones AUTO; PIR die blijft hangen wordt genegeerd; sketch v0.3.10, server.js v2.16 |
 | v1.2 | 9 dec 2026 | Zone zonder PIR ("PIR: nee", interne pull-down); sketch v0.3.9 |
 | v1.1 | 6 dec 2026 | §2.2: dag/nacht-bronnen in volgorde sensor → andere ACCESS → zon (klok via Date-header, geen SNTP) → vast; `lb` 1 en 2; `ae`/`af` in KB; sketch v0.3.8 |
 | v1.0 | 4 dec 2026 | `m<zone>` = triggers per 10 min (venster 600 s), rood punt op de landingspagina = PIR nu hoog; portal toont het aantal (§3.1, §6.3); sketch v0.3.3 |

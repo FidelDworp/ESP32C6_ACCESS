@@ -1,6 +1,6 @@
 # Overdracht — ACCESS (buitenverlichting, ESP32C6_ACCESS)
 
-*Stand 9 december 2026 — Filip Delannoy (FiDel), Zarlardinge (BE)*
+*Stand 16 december 2026 — Filip Delannoy (FiDel), Zarlardinge (BE)*
 
 Dit document start een nieuw gesprek met Claude over de buitenverlichting. Ontwerp en contract: [`ACCESS_STANDAARD.md`](ACCESS_STANDAARD.md). Versiegeschiedenis: de kop van de sketch.
 
@@ -14,17 +14,19 @@ Dit document start een nieuw gesprek met Claude over de buitenverlichting. Ontwe
 |---|---|---|---|
 | ACCESS1 | 192.168.0.82 | D, W4, S (zuid + west) | nog te plaatsen (v0.4); neemt de Photon R8-ACCESS over |
 | ACCESS2 | 192.168.0.83 | W1, N1 (noord, B&B) | nog te bouwen |
-| ACCESS3 | 192.168.0.84 | N2, E (B&B) | **draait sketch v0.3.9** in de bedradingskast van de B&B (vroeger het testbord "ACCESS1") |
+| ACCESS3 | 192.168.0.84 | N2, E (B&B) | **sketch v0.3.10 klaar** (draait v0.3.9 tot de OTA) in de bedradingskast van de B&B (vroeger het testbord "ACCESS1") |
 
-- **Sketch v0.3.9** (`bin/ESP32_C6_ACCESS_v0.3.9.ino.bin`, gebouwd in de sessie met de vaste versies): zones met AUTO/MANUEEL en override, dimmen (sinus, gamma 2,2, PWM 14 bit/1 kHz), landingspagina met grondplan, luxsensor TSL2561, dag/nacht-bronnen (sensor → andere ACCESS → zon → vast), wifi-herstel, OTA-pagina zoals ROOM, zelf loggen naar Google Sheets, "PIR ja/nee" per zone.
+- **Sketch v0.3.10** (`bin/ESP32_C6_ACCESS_v0.3.10.ino.bin`, gebouwd in de sessie met de vaste versies): zones met AUTO/MANUEEL en override, dimmen (sinus, gamma 2,2, PWM 14 bit/1 kHz), landingspagina met grondplan, luxsensor TSL2561, dag/nacht-bronnen (sensor → andere ACCESS → zon → vast), wifi-herstel, OTA-pagina zoals ROOM, zelf loggen naar Google Sheets, "PIR ja/nee" per zone, MANUEEL per zone ("uit" blijft uit tot de override-tijd, terug naar AUTO met `/set_zone?auto=1`), PIR die > 5 min hoog blijft wordt genegeerd.
 - **ACCESS3 hardware (16/12):** E1 werkt; E2 brandt gedimd (slecht contact); N2-lamp werkt niet (vermoedelijk oxidatie). **PIR's in de dakrand aangesloten (16/12):** E1 en E2 (via PIReX → Sense 4) werken perfect; **N2 (HC-SR501 → Sense 2) reageert niet**, vermoedelijk defect. N2-lamp en N2-PIR vervangen vraagt een hoge uitschuifladder en beter weer; tot dan "PIR: nee" voor N2. Metingen in de standaard §1.1.1. Pull-down van 470 kΩ–1 MΩ op Sense 4 aanbevolen (rust 0,53 V achter de PIReX).
 - **Geen luxsensor in gebruik:** de TSL2561 van het room-testbord lijkt defect; FiDel soldeert een andere. ACCESS3 gebruikt nu de berekende zon (`lb` = 2). "Dag/nacht van" leegmaken zolang .82 niet bestaat (anders elke minuut tot 1,5 s wachten).
 - **Logging:** sheet "*S-ACCESS_Log" (`1Yj3PyC-pSa7QXXIoZ4t436vczCC3Wo2fEtxHjJFttSw`), Apps Script [`GoogleScript/ACCESS_GoogleScript.gs`](../GoogleScript/ACCESS_GoogleScript.gs) v1.1: één rij per controller per loginterval, keuzelijst controller in C1, mail als een controller > 30 min niets stuurt. Installeren: Extensies → Apps Script → code plakken → Implementeren → Web-app, uitvoeren als ikzelf, toegang **iedereen** → URL in `/settings` van elke ACCESS → in de sheet menu ACCESS → Installeren / herstellen.
-- **Portal (RPi, server.js v2.14):** één kaart **Buiten** en één pagina `access.html` met alle zones van ACCESS1–3 op één grondplan, Controller UI onderaan met keuze 1/2/3.
+- **Portal (RPi, server.js v2.16):** één kaart **Buiten** en één pagina `access.html` met alle zones van ACCESS1–3 op één grondplan, Controller UI onderaan met keuze 1/2/3.
 - **Apple Home (plugin v0.9.1):** 7 lampen ("Voordeur (D)" …) en 3 schakelaars "Auto ACCESS1–3" als aparte toestellen; elk volgt zijn eigen controller ("geen reactie" als die offline is). De Photon-knoppen Terras/Veldkant/Voordeur (R8) blijven tot v0.4.
 - **Dashboard rij 3** leest nog R8-ACCESS (Worker: `mw1`, `mw2`, `ms`, `lw1`, `lw2`, `ls`, `au`) tot v0.4.
 
 ## 2. Volgende stappen
+
+0. **Na de OTA van v0.3.10:** pull-down 100 kΩ op Sense 4 en Sense 2 (lijnen E en N2 bleven 16/12 uren hoog: E 22:31–23:31 aan bij 1 telling, N2 17:06–19:31 met salvo's van 41 flanken), dan "PIR: ja" en een avond opvolgen in de sheet. Daarna **v0.3.11: configbestand** (`/config.json` bekijken/downloaden en terugzetten, zoals ROOM v3.12 / Vakantiehuizen v1.16–1.17; bestand in `bin/`).
 
 1. **v0.4 — ACCESS1 plaatsen:** Dashboard rij 3 en `server.js` (KNOPPEN Terras/Veldkant/Voordeur weg) naar ACCESS1, R8 uit. Vooraf nakijken bij R8: terraslicht (S) gaat niet aan (andere oorzaak), koppeling W1 → W2, PIR W2 volgens de code defect, PIReX-combinatie MOV-W1 + MOV-W3 + MOV-DN (W1 gaat naar ACCESS2).
 2. **v0.5 — deurcontacten in `/json`** (`c<code>`, standaard §4.1: ACCESS1 `SD`, `VD`; ACCESS3 `AD`, `BD`), daarna deuren in de portal.
