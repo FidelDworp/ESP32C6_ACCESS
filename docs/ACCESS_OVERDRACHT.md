@@ -14,7 +14,7 @@ Dit document start een nieuw gesprek met Claude over de buitenverlichting. Ontwe
 |---|---|---|---|
 | ACCESS1 | 192.168.0.82 | D, W4, S (zuid + west) | nog te plaatsen (v0.4); neemt de Photon R8-ACCESS over |
 | ACCESS2 | 192.168.0.83 | W1, N1 (noord, B&B) | nog te bouwen |
-| ACCESS3 | 192.168.0.84 | N2, E (B&B) | **sketch v0.3.11 klaar** in de bedradingskast van de B&B (vroeger het testbord "ACCESS1") |
+| ACCESS3 | 192.168.0.84 | N2, E (B&B) | **draait sketch v0.3.11** (17/12; RPi op server.js v2.16) in de bedradingskast van de B&B (vroeger het testbord "ACCESS1") |
 
 - **Sketch v0.3.11** (`bin/ESP32_C6_ACCESS_v0.3.11.ino.bin`, gebouwd in de sessie met de vaste versies): zones met AUTO/MANUEEL en override, dimmen (sinus, gamma 2,2, PWM 14 bit/1 kHz), landingspagina met grondplan, luxsensor TSL2561, dag/nacht-bronnen (sensor → andere ACCESS → zon → vast), wifi-herstel, OTA-pagina zoals ROOM, zelf loggen naar Google Sheets, "PIR ja/nee" per zone, MANUEEL per zone ("uit" blijft uit tot de override-tijd, terug naar AUTO met `/set_zone?auto=1`), PIR die > 5 min hoog blijft wordt genegeerd, configbestand (`/config.json` bekijken/downloaden, terugzetten), bron dag/nacht bij naam (zonklok) en zonder bron altijd nacht.
 - **ACCESS3 hardware (16/12):** E1 werkt; E2 brandt gedimd (slecht contact); N2-lamp werkt niet (vermoedelijk oxidatie). **PIR's in de dakrand aangesloten (16/12):** E1 en E2 (via PIReX → Sense 4) werken perfect; **N2 (HC-SR501 → Sense 2) reageert niet**, vermoedelijk defect. N2-lamp en N2-PIR vervangen vraagt een hoge uitschuifladder en beter weer; tot dan "PIR: nee" voor N2. Metingen in de standaard §1.1.1. Pull-down van 470 kΩ–1 MΩ op Sense 4 aanbevolen (rust 0,53 V achter de PIReX).
