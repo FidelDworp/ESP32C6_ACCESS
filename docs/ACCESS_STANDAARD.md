@@ -1,6 +1,6 @@
 # ACCESS-standaard (Zarlar buitenverlichting)
 
-*v1.3 — 16 dec 2026 — Filip Delannoy (FiDel). Status: **vastgelegd** (zones, `/json`-keys, gedrag). Wijzigen alleen met akkoord van FiDel. Sketch: **v0.3.3** (zones, AUTO/MANUEEL, dimmen, landingspagina, luxsensor), op het testbord.*
+*v1.4 — 17 dec 2026 — Filip Delannoy (FiDel). Status: **vastgelegd** (zones, `/json`-keys, gedrag). Wijzigen alleen met akkoord van FiDel. Sketch: **v0.3.3** (zones, AUTO/MANUEEL, dimmen, landingspagina, luxsensor), op het testbord.*
 
 **Functie:** de ACCESS-controllers gebruiken dezelfde processor en hetzelfde shield als de room-controllers, maar bedienen de **buitenverlichting rondom het huis**: PIR-sensoren detecteren beweging, en modules met een PWM-ingang dimmen de lichten. De standaardlampen zijn **2 LED's van 9,5 V / 300 mA in serie**, gevoed met 24 V door de modules.
 
@@ -130,7 +130,9 @@ Per zone in `/settings`: zonecode · muur (W, S, N, E) · aan/uit · helderheid 
 1. **Eigen luxsensor** (als die op deze controller zit; sketch v0.3): **lichtdrempel** (standaard **150 lux**) met **hysterese ±** (standaard 30 lux) én **vertraging**: nacht als de lux **1 min** ≤ drempel − hysterese blijft, dag als ze **5 min** ≥ drempel + hysterese blijft. Zolang een eigen zone brandt, nooit naar dag (eigen lamp op de sensor). Alles instelbaar (beslist 12/11; vervangt 5/10 lux van S-OUTSIDE). De hysterese vangt de trage schemering op, de vertraging korte pieken (autolampen).
 2. **Dag/nacht van een andere ACCESS** (sketch v0.3.8): elke minuut `/json` van de controller in "Dag/nacht van" (IP, standaard .82). Alleen als die zelf een werkende sensor heeft (`lb` = 0) wordt zijn `nt` overgenomen (zijn hysterese en vertraging zitten er al in). Geldig 3 min.
 3. **Berekende zonsopgang en zonsondergang** (v0.3.8) voor Zarlardinge (50,78° N, 3,84° O, NOAA), nacht = ondergang + marge tot opgang − marge (marge instelbaar, standaard 0 min). De klok komt uit de Date-header van `http://www.google.com/generate_204` (bij de start, dan elke 6 u; geldig 48 u). **Geen SNTP**: dat gaf in Vakantiehuizen crashes samen met HTTP op core 3.3.12.
-4. **Vast** (instelling "Zonder bron": altijd nacht of altijd dag) als geen enkele bron werkt.
+4. **Geen bron: altijd nacht** (sinds v0.3.11 vast; de instelling "Zonder bron" is vervallen), zodat de PIR's blijven werken.
+
+De bron heet op de pagina's: "luxsensor", "ACCESS <ip>", "zonklok" (berekende zonsopgang/-ondergang, met de tijden) of "vast: nacht".
 
 De controller neemt altijd de eerste bron die werkt. Zo blijft elke controller zelfstandig werken.
 
@@ -248,6 +250,7 @@ PIR slot 1 → IO5, slot 2 → IO12, slot 3 → IO2, slot 4 → IO7; deurcontact
 
 | Versie | Datum | Wat |
 |---|---|---|
+| v1.4 | 17 dec 2026 | Geen bron = altijd nacht (instelling vervallen), bron "zonklok" bij naam; configbestand `/config.json` + `/config_restore`; sketch v0.3.11 |
 | v1.3 | 16 dec 2026 | MANUEEL per zone, `v=0` = manueel uit, `/set_zone?auto=1`, `au` = alle zones AUTO; PIR die blijft hangen wordt genegeerd; sketch v0.3.10, server.js v2.16 |
 | v1.2 | 9 dec 2026 | Zone zonder PIR ("PIR: nee", interne pull-down); sketch v0.3.9 |
 | v1.1 | 6 dec 2026 | §2.2: dag/nacht-bronnen in volgorde sensor → andere ACCESS → zon (klok via Date-header, geen SNTP) → vast; `lb` 1 en 2; `ae`/`af` in KB; sketch v0.3.8 |

@@ -2,7 +2,7 @@
 
 *Filip Delannoy (FiDel) — aangemaakt 6 november 2026*
 
-> **Status:** sketch **v0.3.10** (16/12/2026, zones, AUTO/MANUEEL, dimmen, landingspagina, luxsensor TSL2561, wifi-herstel, beweging per 10 min, OTA met voortgang, zelf loggen naar Google Sheets): `bin/ESP32_C6_ACCESS_v0.3.10.ino.bin`, gecompileerd door Claude met de vaste versies (ESP32-core 3.3.12, AsyncTCP 3.5.0, ESP Async WebServer 3.12.1). De vroegere testbord-controller draait nu als **ACCESS3** (.84, zones N2 en E). Vandaag bedient de **Photon R8-ACCESS** de buitenlichten zuid en west. Zijn laatste sketch staat in [`old/R8-ACCESS.ino`](old/R8-ACCESS.ino).
+> **Status:** sketch **v0.3.11** (17/12/2026, zones, AUTO/MANUEEL, dimmen, landingspagina, luxsensor TSL2561, wifi-herstel, beweging per 10 min, OTA met voortgang, zelf loggen naar Google Sheets): `bin/ESP32_C6_ACCESS_v0.3.11.ino.bin`, gecompileerd door Claude met de vaste versies (ESP32-core 3.3.12, AsyncTCP 3.5.0, ESP Async WebServer 3.12.1). De vroegere testbord-controller draait nu als **ACCESS3** (.84, zones N2 en E). Vandaag bedient de **Photon R8-ACCESS** de buitenlichten zuid en west. Zijn laatste sketch staat in [`old/R8-ACCESS.ino`](old/R8-ACCESS.ino).
 
 **Functie:** de ACCESS-controllers gebruiken dezelfde processor en hetzelfde shield als de room-controllers, maar bedienen de **buitenverlichting rondom het huis**: PIR-sensoren detecteren beweging, en modules met een PWM-ingang dimmen de lichten. De standaardlampen zijn **2 LED's van 9,5 V / 300 mA in serie**, gevoed met 24 V door de modules.
 
@@ -86,7 +86,8 @@ Hardware, gedrag en contract staan in [`docs/ACCESS_STANDAARD.md`](docs/ACCESS_S
 - **4 zoneslots** op vaste pinnen, identiek op elke controller: PIR-ingang + PWM-uitgang naar een **LED-driver van 300 mA** (2 LED-lampen 9,5 V / 300 mA in serie op 24 V). Sturing op **3,3 V**, zoals de Photon; buffer naar 5 V alleen als een test dat nodig maakt.
 - **Zones:** ACCESS1 = `S`, `W4`, `D` (voordeur) · ACCESS2 = `W1`, `N1` · ACCESS3 = `N2`, `E`. `/json`: `m<zone>`, `l<zone>` (0–100 %), `au`.
 - **AUTO = nacht én beweging**, **MANUEEL** als override (één modus per controller, max. 30 min, instelbaar).
-- **Dag/nacht:** eigen **TSL2561** → dag/nacht van een andere ACCESS met sensor → berekende zon → vaste instelling (v0.3.8).
+- **Dag/nacht:** eigen **TSL2561** → dag/nacht van een andere ACCESS met sensor → berekende zon → vaste instelling (v0.3.8); bij naam "zonklok", zonder bron altijd nacht (v0.3.11).
+- **Configbestand:** `/settings` → Configuratie bewaren (`/config.json`), bestanden in `bin/` (v0.3.11).
 - **Portal, Apple Home en logging:** `access.html` op de RPi, 7 lampen + "Auto ACCESS1–3" in Apple Home, eigen post naar Google Sheets ("*S-ACCESS_Log").
 - Volgende stappen: v0.4 plaatsen als ACCESS1 · v0.5 deurcontacten.
 

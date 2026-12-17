@@ -11,6 +11,15 @@
 // Updaten: OTA via http://<ip>/update met bin/ESP32_C6_ACCESS_vX.Y.ino.bin
 //
 // ── VERSIEHISTORIE ──────────────────────────────────────────
+// v0.3.11 (17dec26): CONFIGBESTAND + DAG/NACHT DUIDELIJKER (FiDel 17/12).
+//   - /settings → "Configuratie bewaren": /config.json bekijken of downloaden (ACCESSn_config_JJJJ-MM-DD.json,
+//     alle NVS-instellingen met label in de volgorde van /settings, wachtwoord als ***) en terugzetten via
+//     /config_restore (bestand kiezen → voorbeeld → bevestigen → herstart). Zoals ROOM v3.12 / Vakantiehuizen
+//     v1.16–1.17. WiFi-naam en -wachtwoord worden niet teruggezet. Bestand bewaren in de repo, map bin/.
+//   - Instelling "Zonder bron" weg: zonder enige bron is het altijd NACHT (PIR's blijven werken). NVS "nf" gewist.
+//   - Bron dag/nacht overal met naam: "luxsensor", "ACCESS <ip>", "zonklok" (berekende zonsopgang en
+//     -ondergang, klok via internet), "vast: nacht". /settings toont de actieve bron met de zontijden;
+//     de landingspagina zet de bron naast dag/nacht.
 // v0.3.10 (16dec26): MANUEEL PER ZONE + "UIT" BLIJFT UIT + PIR DIE BLIJFT HANGEN (FiDel 16/12, keuze b).
 //   - /set_zone v=0: zone uit en blijft uit tot de override-tijd (was: zone uit + hele controller AUTO).
 //     v=1: zone aan (zoals voorheen). Manueel geldt nu PER ZONE met een eigen override-tijd; de andere
@@ -157,6 +166,7 @@
 #include <Update.h>
 #include <WiFiClientSecure.h>      // v0.3.5: Google Sheets (HTTPS)
 #include <HTTPClient.h>
+#include "nvs.h"                  // v0.3.11: configbestand (NVS overlopen)
 #include <Preferences.h>
 #include <math.h>                 // v0.2.3: sin() en pow() voor dimmen en gamma
 #include <Wire.h>                 // v0.3: I2C voor de TSL2561
@@ -169,7 +179,7 @@
 #error "ACCESS: zet in de Arduino IDE Tools -> USB CDC On Boot op Disabled (seriele monitor via de poort UART)"
 #endif
 
-#define ACCESS_VERSION "v0.3.10"   // enige plaats met het versienummer
+#define ACCESS_VERSION "v0.3.11"   // enige plaats met het versienummer
 
 // ── ZONESLOTS (ACCESS_STANDAARD §1.1) ───────────────────────
 //            slot:      1    2    3    4
@@ -218,7 +228,7 @@ uint16_t mov_window_s = 600;                                    // v0.3.5: = log
 char     gas_url[200] = "";       // Apps Script-webapp-URL; leeg = niet loggen
 uint8_t  log_min      = 10;       // loginterval (min) = bewegingsvenster
 uint8_t  fade_s = 2;                                            // v0.2.3: dimtijd (s), 0 = direct (ROOM: fade_duration)
-bool     force_night  = true;                                   // dag/nacht zonder enige bron (true = altijd nacht)
+const bool force_night = true;                                  // v0.3.11: zonder enige bron altijd nacht (geen instelling meer)
 char     dn_peer[16]  = "192.168.0.82";                         // v0.3.8: dag/nacht van deze ACCESS (leeg = niet)
 int8_t   sun_marge    = 0;                                      // v0.3.8: nacht = onder + marge .. op - marge (min)
 // v0.3: luxsensor en dag/nacht
@@ -411,7 +421,7 @@ void loadSettings() {
   log_min      = constrain(prefs.getUChar("log_min", 10), 1, 60);
   mov_window_s = (uint16_t)log_min * 60;                           // v0.3.5: venster = loginterval
   fade_s       = constrain(prefs.getUChar("fade_s", 2), 0, 10);
-  force_night  = prefs.getBool("nf", true);
+  if (prefs.isKey("nf")) prefs.remove("nf");                       // v0.3.11: instelling "Zonder bron" vervallen
   prefs.getString("dn_peer", dn_peer, sizeof(dn_peer));            // v0.3.8
   sun_marge    = constrain(prefs.getChar("sun_m", 0), -60, 60);
   lux_en       = prefs.getBool("lux_en", true);
@@ -830,6 +840,21 @@ int dayNightSource() {
   if (clockOk()) return 2;
   return -1;
 }
+// v0.3.11: bron dag/nacht in woorden ("zonklok (op 08:35 · onder 16:41)", …)
+void dnBronText(char* b, size_t n) {
+  switch (dayNightSource()) {
+    case 0: snprintf(b, n, "luxsensor"); break;
+    case 1: snprintf(b, n, "ACCESS %s", dn_peer); break;
+    case 2: {
+      uint32_t e = nowUtc(); int off = beOffsetMin(e), r, st;
+      if (sunTimes(e, r, st)) snprintf(b, n, "zonklok (op %02d:%02d &middot; onder %02d:%02d)",
+                                       ((r + off) / 60) % 24, (r + off) % 60, ((st + off) / 60) % 24, (st + off) % 60);
+      else snprintf(b, n, "zonklok");
+      break;
+    }
+    default: snprintf(b, n, "vast: nacht (geen bron)"); break;
+  }
+}
 bool isNight() {
   switch (dayNightSource()) {
     case 0:  return night_state;
@@ -951,9 +976,9 @@ void handleStatus(AsyncWebServerRequest* req) {          // v0.2.4: nu op /advan
   }
   {
     long lo = (long)lux_thr - lux_hyst, hi = (long)lux_thr + lux_hyst;
-    static const char* BRON[] = { "vast", "sensor", "ACCESS", "zon" };   // v0.3.8: lb -1..2
-    p->printf("<tr><td>Dag/nacht</td><td><b>%s</b> (%s) &middot; nacht &le; %ld lux, dag &ge; %ld lux</td></tr>",
-              isNight() ? "nacht" : "dag", BRON[dayNightSource() + 1], lo, hi);
+    char t[96]; dnBronText(t, sizeof(t));          // v0.3.11
+    p->printf("<tr><td>Dag/nacht</td><td><b>%s</b> &middot; bron: %s &middot; (sensor: nacht &le; %ld lux, dag &ge; %ld lux)</td></tr>",
+              isNight() ? "nacht" : "dag", t, lo, hi);
     if (clockOk()) {                    // v0.3.8: klok en zon (Belgische tijd)
       uint32_t e = nowUtc(); int off = beOffsetMin(e), r, st;
       int m = (int)((e % 86400UL) / 60 + off) % 1440;
@@ -1110,6 +1135,186 @@ void handleSheets() {   // vanuit loop()
 }
 
 // ── WEB: /settings ──────────────────────────────────────────
+// ── v0.3.11: CONFIGBESTAND (zoals ROOM v3.12 / Vakantiehuizen v1.16–1.17) ──
+// Labels in de volgorde van /settings. Sleutel op '*' = reeks (sleutel + 1..4, label met %d).
+// kind: 's' gewoon, 'x' geheim (***). rt (terugzetten): 'b' bool, 'S' ushort, 'c' uchar, 'C' char, 's' tekst, '-' niet.
+struct CfgLabel { const char* key; const char* label; char kind; char rt; };
+const CfgLabel CFG_LABELS[] = {
+  {"name",    "Naam van de controller", 's', 's'},
+  {"ssid",    "WiFi SSID", 's', '-'},
+  {"pass",    "WiFi wachtwoord", 'x', '-'},
+  {"ip",      "Vast IP", 's', 's'},
+  {"pwm_hz",  "PWM-frequentie (Hz)", 's', 'S'},
+  {"pol*",    "Slot %d: uitgang actief laag (1 = ja)", 's', 'b'},
+  {"zc*",     "Slot %d: zonecode", 's', 's'},
+  {"ze*",     "Slot %d: zone aan (1) / uit (0)", 's', 'b'},
+  {"zp*",     "Slot %d: PIR aangesloten (1 = ja)", 's', 'b'},
+  {"zb*",     "Slot %d: helderheid (%%)", 's', 'c'},
+  {"zt*",     "Slot %d: brandtijd (s)", 's', 'S'},
+  {"fade_s",  "Dimtijd (s)", 's', 'c'},
+  {"ov_min",  "Override-tijd (min)", 's', 'S'},
+  {"gas_url", "Google Script-URL", 's', 's'},
+  {"log_min", "Loginterval (min)", 's', 'c'},
+  {"lux_en",  "Luxsensor gebruiken (1 = ja)", 's', 'b'},
+  {"lux_thr", "Lichtdrempel (lux)", 's', 'S'},
+  {"lux_hy",  "Lichtdrempel: marge (lux)", 's', 'S'},
+  {"nt_dly",  "Vertraging naar nacht (s)", 's', 'S'},
+  {"dg_dly",  "Vertraging naar dag (s)", 's', 'S'},
+  {"dn_peer", "Dag/nacht van (IP)", 's', 's'},
+  {"sun_m",   "Zonklok: marge (min)", 's', 'C'},
+  {"dc*",     "Deuringang %d: deurcode", 's', 's'},
+  {"dl*",     "Deuringang %d: contact gesloten = dicht (1)", 's', 'b'},
+};
+const int CFG_LABELS_N = sizeof(CFG_LABELS) / sizeof(CFG_LABELS[0]);
+
+void cfgPrintJsonStr(AsyncResponseStream* p, const char* v) {
+  p->print('"');
+  for (const char* c = v; *c; c++) {
+    if (*c == '"' || *c == '\\') { p->print('\\'); p->print(*c); }
+    else if ((uint8_t)*c < 0x20) p->printf("\\u%04x", (uint8_t)*c);
+    else p->print(*c);
+  }
+  p->print('"');
+}
+
+void cfgPrintEntry(AsyncResponseStream* p, nvs_handle_t h, const char* key, nvs_type_t type, const char* label, char kind, bool& first) {
+  p->print(first ? "\n    " : ",\n    ");
+  first = false;
+  cfgPrintJsonStr(p, key);
+  p->print(": { \"label\": "); cfgPrintJsonStr(p, label); p->print(", \"value\": ");
+  switch (type) {
+    case NVS_TYPE_U8:  { uint8_t v = 0;  nvs_get_u8(h, key, &v);  p->printf("%u", (unsigned)v); break; }
+    case NVS_TYPE_I8:  { int8_t v = 0;   nvs_get_i8(h, key, &v);  p->printf("%d", (int)v); break; }
+    case NVS_TYPE_U16: { uint16_t v = 0; nvs_get_u16(h, key, &v); p->printf("%u", (unsigned)v); break; }
+    case NVS_TYPE_I16: { int16_t v = 0;  nvs_get_i16(h, key, &v); p->printf("%d", (int)v); break; }
+    case NVS_TYPE_U32: { uint32_t v = 0; nvs_get_u32(h, key, &v); p->printf("%lu", (unsigned long)v); break; }
+    case NVS_TYPE_I32: { int32_t v = 0;  nvs_get_i32(h, key, &v); p->printf("%ld", (long)v); break; }
+    case NVS_TYPE_STR: {
+      size_t len = 0;
+      if (nvs_get_str(h, key, NULL, &len) != ESP_OK || len == 0 || len > 512) { p->print("\"\""); break; }
+      char* buf = (char*)malloc(len);
+      if (!buf) { p->print("null"); break; }
+      nvs_get_str(h, key, buf, &len);
+      if (kind == 'x') p->print(buf[0] ? "\"***\"" : "\"\""); else cfgPrintJsonStr(p, buf);
+      free(buf);
+      break;
+    }
+    default: p->print("null"); break;
+  }
+  p->print(" }");
+}
+
+void handleConfigExport(AsyncWebServerRequest* req) {
+  crumbW(CW_OTHER);
+  char date[11] = "";                                       // datum van de browser (?d=JJJJ-MM-DD)
+  if (req->hasParam("d")) {
+    String d = req->getParam("d")->value(); int n = 0;
+    for (unsigned i = 0; i < d.length() && n < 10; i++) { char c = d[i]; if ((c >= '0' && c <= '9') || c == '-') date[n++] = c; }
+    date[n] = 0;
+  }
+  const int MAXK = 80;
+  struct K { char key[16]; nvs_type_t type; bool done; };
+  K* keys = (K*)malloc(sizeof(K) * MAXK);
+  if (!keys) { req->send(500, "text/plain", "geen geheugen"); return; }
+  int nk = 0;
+  nvs_iterator_t it = NULL;
+  esp_err_t res = nvs_entry_find(NVS_DEFAULT_PART_NAME, "access-cfg", NVS_TYPE_ANY, &it);
+  while (res == ESP_OK && nk < MAXK) {
+    nvs_entry_info_t info; nvs_entry_info(it, &info);
+    strlcpy(keys[nk].key, info.key, sizeof(keys[nk].key)); keys[nk].type = info.type; keys[nk].done = false; nk++;
+    res = nvs_entry_next(&it);
+  }
+  nvs_release_iterator(it);
+  nvs_handle_t h;
+  if (nvs_open("access-cfg", NVS_READONLY, &h) != ESP_OK) { free(keys); req->send(500, "text/plain", "NVS niet leesbaar"); return; }
+  AsyncResponseStream* p = req->beginResponseStream("application/json");
+  if (req->hasParam("dl")) {
+    char fn[80], rn[24]; int n = 0;
+    for (const char* c = ctrl_name; *c && n < 20; c++) if (isalnum((uint8_t)*c) || *c == '-' || *c == '_') rn[n++] = *c;
+    rn[n] = 0;
+    snprintf(fn, sizeof(fn), "attachment; filename=\"%s_config%s%s.json\"", rn[0] ? rn : "access", date[0] ? "_" : "", date);
+    p->addHeader("Content-Disposition", fn);
+  }
+  p->print("{\n  \"controller\": "); cfgPrintJsonStr(p, ctrl_name);
+  p->print(",\n  \"version\": \"ACCESS " ACCESS_VERSION "\"");
+  p->print(",\n  \"date\": "); cfgPrintJsonStr(p, date);
+  p->print(",\n  \"mac\": "); cfgPrintJsonStr(p, WiFi.macAddress().c_str());
+  p->printf(",\n  \"ip\": \"%s\"", WiFi.localIP().toString().c_str());
+  p->print(",\n  \"nvs\": {");
+  bool first = true;
+  char kbuf[16], lbuf[72];
+  for (int t = 0; t < CFG_LABELS_N; t++) {
+    const CfgLabel& L = CFG_LABELS[t];
+    size_t kl = strlen(L.key);
+    if (kl && L.key[kl - 1] == '*') {
+      for (int idx = 1; idx <= 8; idx++) {
+        snprintf(kbuf, sizeof(kbuf), "%.*s%d", (int)(kl - 1), L.key, idx);
+        for (int i = 0; i < nk; i++) if (!keys[i].done && !strcmp(keys[i].key, kbuf)) {
+          snprintf(lbuf, sizeof(lbuf), L.label, idx);
+          cfgPrintEntry(p, h, kbuf, keys[i].type, lbuf, L.kind, first); keys[i].done = true;
+        }
+      }
+    } else {
+      for (int i = 0; i < nk; i++) if (!keys[i].done && !strcmp(keys[i].key, L.key)) {
+        cfgPrintEntry(p, h, L.key, keys[i].type, L.label, L.kind, first); keys[i].done = true;
+      }
+    }
+  }
+  for (int i = 0; i < nk; i++) if (!keys[i].done) cfgPrintEntry(p, h, keys[i].key, keys[i].type, "(geen label)", 's', first);
+  p->print("\n  }\n}\n");
+  nvs_close(h);
+  free(keys);
+  req->send(p);
+}
+
+int cfgFindLabel(const char* key) {
+  for (int t = 0; t < CFG_LABELS_N; t++) {
+    const char* k = CFG_LABELS[t].key; size_t kl = strlen(k);
+    if (kl && k[kl - 1] == '*') {
+      if (strncmp(key, k, kl - 1)) continue;
+      const char* d = key + kl - 1;
+      if (!*d) continue;
+      bool digits = true;
+      for (; *d; d++) if (*d < '0' || *d > '9') { digits = false; break; }
+      if (digits) return t;
+    } else if (!strcmp(key, k)) return t;
+  }
+  return -1;
+}
+
+// POST /config_restore, veld "cfg" = regels "sleutel<TAB>waarde" (de browser zet het JSON-bestand om)
+void handleConfigRestore(AsyncWebServerRequest* req) {
+  crumbW(CW_SAVE);
+  if (!req->hasParam("cfg", true)) { req->send(400, "text/plain", "Geen gegevens ontvangen."); return; }
+  String cfg = req->getParam("cfg", true)->value();
+  int ok = 0, skipped = 0; String skip;
+  int pos = 0;
+  while (pos < (int)cfg.length()) {
+    int nl = cfg.indexOf('\n', pos); if (nl < 0) nl = cfg.length();
+    String line = cfg.substring(pos, nl); pos = nl + 1;
+    line.replace("\r", "");
+    int tab = line.indexOf('\t'); if (tab <= 0) continue;
+    String key = line.substring(0, tab), val = line.substring(tab + 1);
+    int t = (key.length() <= 15) ? cfgFindLabel(key.c_str()) : -1;
+    char rt = (t >= 0) ? CFG_LABELS[t].rt : '-';
+    if (rt != '-' && val != "***") {
+      switch (rt) {
+        case 'b': prefs.putBool(key.c_str(), val.toInt() != 0 || val == "true"); break;
+        case 'S': prefs.putUShort(key.c_str(), (uint16_t)constrain(val.toInt(), 0, 65535)); break;
+        case 'c': prefs.putUChar(key.c_str(), (uint8_t)constrain(val.toInt(), 0, 255)); break;
+        case 'C': prefs.putChar(key.c_str(), (int8_t)constrain(val.toInt(), -128, 127)); break;
+        default:  prefs.putString(key.c_str(), val); break;
+      }
+      ok++;
+    } else { skipped++; if (skip.length() < 200) { skip += skip.length() ? ", " : ""; skip += key; } }
+  }
+  Serial.printf("[CONFIG] %d instellingen teruggezet, %d overgeslagen\n", ok, skipped);
+  char msg[320];
+  snprintf(msg, sizeof(msg), "%d instellingen teruggezet. Niet teruggezet (%d): %s. De controller herstart nu.", ok, skipped, skip.length() ? skip.c_str() : "-");
+  req->send(200, "text/plain", msg);
+  if (ok > 0) { restart_requested = true; restart_at = millis() + 3000; }   // herstart vanuit loop()
+}
+
 void handleSettings(AsyncWebServerRequest* req) {
   crumbW(CW_SETTINGS);
   AsyncResponseStream* p = req->beginResponseStream("text/html; charset=utf-8");
@@ -1159,9 +1364,11 @@ void handleSettings(AsyncWebServerRequest* req) {
             "<span class=\"dim\">(ACCESS met sensor)</span></td></tr>", dn_peer);   // v0.3.8
   p->printf("<tr><td>Zon: marge</td><td><input type=\"number\" name=\"sm\" min=\"-60\" max=\"60\" value=\"%d\" style=\"width:5em\"> min "
             "<span class=\"dim\">(+ = later nacht)</span></td></tr>", sun_marge);
-  p->printf("<tr><td>Zonder bron</td><td><select name=\"nf\"><option value=\"1\"%s>altijd nacht</option>"
-            "<option value=\"0\"%s>altijd dag</option></select> <span class=\"dim\">(volgorde: sensor, ACCESS, zon, dit)</span></td></tr>",
-            force_night ? " selected" : "", force_night ? "" : " selected");
+  { char t[96]; dnBronText(t, sizeof(t));          // v0.3.11
+    p->printf("<tr><td>Bron nu</td><td><b>%s</b> &middot; %s</td></tr>", t, isNight() ? "nacht" : "dag"); }
+  p->print(F("<tr><td colspan=\"2\" class=\"dim\">De controller neemt de eerste bron die werkt: 1 luxsensor &middot; 2 ACCESS uit \"Dag/nacht van\" "
+             "(alleen als die zelf een werkende sensor heeft) &middot; 3 <b>zonklok</b>: berekende zonsopgang en -ondergang voor Zarlardinge, "
+             "klok via internet (google.com) &middot; 4 geen bron: altijd nacht.</td></tr>"));
   p->print(F("</table><h3>Deuren (reed-contacten)</h3><table>"));
   for (int d = 0; d < NUM_DOORS; d++)
     p->printf("<tr><td>Ingang %d<br><span class=\"dim\">%s &middot; IO%d</span></td><td>deurcode <input type=\"text\" name=\"dc%d\" maxlength=\"3\" value=\"%s\" "
@@ -1173,6 +1380,37 @@ void handleSettings(AsyncWebServerRequest* req) {
   p->print(F("<tr><td colspan=\"2\" class=\"dim\">ACCESS1: SD, VD · ACCESS3: AD, BD · ACCESS2: leeg.</td></tr>"));
   p->print(F("</table><button class=\"btn\" type=\"submit\">Opslaan</button>"
              "<span class=\"dim\"> Bij een andere naam, WiFi, IP of frequentie herstart de controller.</span></form>"));
+
+  // v0.3.11: configuratie bewaren en terugzetten
+  p->printf("<script>var CUR=\"%s\";</script>", ctrl_name);
+  p->print(F("<h3>Configuratie bewaren</h3>"
+    "<p class=\"dim\">Alle instellingen met uitleg, in de volgorde van deze pagina (wachtwoord als ***). "
+    "Na elke wijziging: downloaden en bewaren (repo, map bin/), voor als de controller ooit vervangen moet worden.</p>"
+    "<a class=\"btn\" id=\"cfgview\" href=\"/config.json\" target=\"_blank\">Bekijken</a> "
+    "<a class=\"btn\" id=\"cfgdl\" href=\"/config.json?dl=1\">Downloaden</a>"
+    "<p class=\"dim\"><b>Terugzetten</b> (bv. op een nieuwe controller): kies een configbestand, controleer het voorbeeld en bevestig. "
+    "WiFi-naam en -wachtwoord worden niet overschreven. Daarna herstart de controller.</p>"
+    "<input type=\"file\" id=\"cfgfile\" accept=\".json,application/json\">"
+    "<div id=\"cfgprev\" style=\"font-size:12px;margin-top:8px\"></div>"
+    "<script>(function(){var d=new Date();var s=d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);"
+    "document.getElementById('cfgview').href='/config.json?d='+s;document.getElementById('cfgdl').href='/config.json?dl=1&d='+s;"
+    "var f=document.getElementById('cfgfile'),pv=document.getElementById('cfgprev'),lines='';"
+    "function esc(t){return String(t).replace(/[&<>]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;'}[c];});}"
+    "f.onchange=function(){var fl=f.files[0];if(!fl)return;var rd=new FileReader();rd.onload=function(){var j;"
+    "try{j=JSON.parse(rd.result);}catch(e){pv.innerHTML='<b style=\"color:#c00\">Geen geldig configbestand.</b>';return;}"
+    "if(!j||!j.nvs){pv.innerHTML='<b style=\"color:#c00\">Geen geldig configbestand (geen nvs).</b>';return;}"
+    "var h='',n=0;lines='';"
+    "if(j.controller&&j.controller!==CUR)h+='<p style=\"color:#c60\"><b>Let op:</b> bestand van \"'+esc(j.controller)+'\", deze controller heet \"'+esc(CUR)+'\".</p>';"
+    "h+='<p>Bestand: '+esc(j.controller||'?')+', firmware '+esc(j.version||'?')+', '+esc(j.date||'?')+'</p><table style=\"width:100%\">';"
+    "for(var k in j.nvs){var e=j.nvs[k],v=(e&&typeof e==='object'&&'value' in e)?e.value:e;if(v===null||v===undefined)continue;"
+    "var sv=String(v).replace(/[\\t\\r\\n]/g,' ');lines+=k+'\\t'+sv+'\\n';n++;"
+    "h+='<tr><td>'+esc((e&&e.label)||k)+'</td><td style=\"word-break:break-all\">'+esc(sv)+'</td></tr>';}"
+    "h+='</table><button type=\"button\" class=\"btn\" id=\"cfggo\">Deze '+n+' instellingen terugzetten</button>';"
+    "pv.innerHTML=h;document.getElementById('cfggo').onclick=function(){if(!confirm('Instellingen overschrijven en herstarten?'))return;"
+    "var b=this;b.disabled=true;b.textContent='Bezig...';"
+    "fetch('/config_restore',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'cfg='+encodeURIComponent(lines)})"
+    ".then(function(r){return r.text();}).then(function(t){pv.innerHTML='<p><b>'+esc(t)+'</b></p>';setTimeout(function(){location.reload();},20000);})"
+    ".catch(function(){pv.innerHTML='<b style=\"color:#c00\">Terugzetten mislukt.</b>';});};};rd.readAsText(fl);};})();</script>"));
 
   // DIAGNOSE
   uint32_t up = millis() / 1000;
@@ -1271,7 +1509,6 @@ void handleSave(AsyncWebServerRequest* req) {
     if (v != dn_peer) { strlcpy(dn_peer, v.c_str(), sizeof(dn_peer)); prefs.putString("dn_peer", dn_peer); peer_ok_ms = 0; }
   }
   if (req->hasParam("sm")) { int8_t v = constrain(req->getParam("sm")->value().toInt(), -60, 60); if (v != sun_marge) { sun_marge = v; prefs.putChar("sun_m", v); } }
-  if (req->hasParam("nf")) { bool v = req->getParam("nf")->value() == "1"; if (v != force_night) { force_night = v; prefs.putBool("nf", v); } }
   for (int d = 0; d < NUM_DOORS; d++) {             // deurcode + betekenis van het contact
     char k[8]; snprintf(k, sizeof(k), "dc%d", d + 1);
     if (req->hasParam(k)) {
@@ -1356,6 +1593,8 @@ void setupWeb() {
   server.on("/save_settings", HTTP_GET, handleSave);
   server.on("/update", HTTP_GET, handleUpdatePage);
   // v0.3.4: "versie|uptime_s" voor de OTA-pagina (zoals ROOM)
+  server.on("/config.json", HTTP_GET, handleConfigExport);          // v0.3.11
+  server.on("/config_restore", HTTP_POST, handleConfigRestore);
   server.on("/ver", HTTP_GET, [](AsyncWebServerRequest* req) {
     char b[32];
     snprintf(b, sizeof(b), "%s|%lu", ACCESS_VERSION, (unsigned long)(millis() / 1000UL));

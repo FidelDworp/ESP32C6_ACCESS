@@ -11,6 +11,7 @@
 // Opbouw (zie handleLanding() in ESP32_C6_ACCESS.ino):
 //   LANDING_KOP + naam + LANDING_MIDDEN + <script>var CFG={...}</script> + LANDING_SCRIPT
 // Gebruikt alleen bestaande adressen: /status_json, /set_zone.
+// v0.3.11: bron dag/nacht naast dag/nacht (ACCESS, zonklok, vast).
 // v0.3.10: modusknop → /set_zone?auto=1; uit = zone manueel uit (blijft uit tot de override-tijd).
 // v0.3.3: rood punt = PIR nu hoog (z.p); aantal per venster met label CFG.wl ("/10 min").
 // ============================================================================
@@ -100,7 +101,7 @@ function bouw(){
 function toon(d){laatst=d;
  var m=$('modus');m.className='pil '+(d.au?'auto':'man');
  m.textContent=d.au?'Automatisch':'Manueel · nog '+Math.ceil(d.ov/60)+' min';
- $('dagnacht').textContent=(d.nt?'☾ Nacht':'☀ Dag')+(d.lux>=0?' · '+d.lux+' lux':'');
+ $('dagnacht').textContent=(d.nt?'☾ Nacht':'☀ Dag')+(d.lux>=0?' · '+d.lux+' lux':({'1':' · ACCESS','2':' · zonklok','-1':' · vast'}[String(d.lb)]||''));
  for(var i=0;i<CFG.codes.length;i++){var c=CFG.codes[i];if(!c||!ZONES[c]||!d.z[i])continue;var z=d.z[i],aan=z.l>0;
   var a=0.35+0.65*z.l/100;
   $('pl'+c).setAttribute('stroke',aan?'rgba(239,159,39,'+a+')':'#bbb');
