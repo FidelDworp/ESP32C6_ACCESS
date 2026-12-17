@@ -26,7 +26,7 @@ Dit document start een nieuw gesprek met Claude over de buitenverlichting. Ontwe
 
 ## 2. Volgende stappen
 
-0. **Na de OTA van v0.3.11:** configbestand downloaden (`/settings` → Configuratie bewaren) en hier bezorgen → `bin/ACCESS3_config_JJJJ-MM-DD.json`. Pull-down 100 kΩ op Sense 4 zit erop (17/12); ook op Sense 2 aanbevolen. "Dag/nacht van" leeg zolang ACCESS1 niet bestaat. 's Avonds de PIR's opvolgen in de sheet (16/12 bleven E en N2 uren hoog).
+0. **Configbestand** `bin/ACCESS3_config_2026-12-17.json` (v0.3.11) staat in de repo; na elke wijziging in `/settings` opnieuw downloaden. Pull-down 100 kΩ op Sense 4 zit erop (17/12); ook op Sense 2 aanbevolen. 's Avonds de PIR's opvolgen in de sheet (16/12 bleven E en N2 uren hoog).
 
 1. **v0.4 — ACCESS1 plaatsen:** Dashboard rij 3 en `server.js` (KNOPPEN Terras/Veldkant/Voordeur weg) naar ACCESS1, R8 uit. Vooraf nakijken bij R8: terraslicht (S) gaat niet aan (andere oorzaak), koppeling W1 → W2, PIR W2 volgens de code defect, PIReX-combinatie MOV-W1 + MOV-W3 + MOV-DN (W1 gaat naar ACCESS2).
 2. **v0.5 — deurcontacten in `/json`** (`c<code>`, standaard §4.1: ACCESS1 `SD`, `VD`; ACCESS3 `AD`, `BD`), daarna deuren in de portal.
