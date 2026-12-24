@@ -181,7 +181,7 @@ Alleen om te testen, **geen contract**: `/set_test?z=1..4&b=0..100` zet een zone
 
 **Sloten:** de drie elektrische sloten staan al op **aparte controllers met een geheim**. Dat blijft zo: **geen sloten in ACCESS** (beslist 11/11).
 
-Die aparte controllers zijn kant-en-klare **Athom-modules met 2 relais en een ingebouwde ESP32** (Chinees merk), één module per slot of per twee sloten. Gedrag (Filip, 24/12/2026), voor **alle drie de deuren**:
+Die aparte controllers zijn kant-en-klare **Athom-modules met 2 relais en een ingebouwde ESP32** (Chinees merk). Gedrag (Filip, 24/12/2026), voor **alle drie de deuren**:
 
 - **Werkt de module niet of is de stroom weg:** naar buiten kan altijd; binnenkomen met de gewone sleutel.
 - **Winkelsloten:** palletje in de **winkelstand** = de deur gaat niet op slot. In de andere stand blijft de grendel dicht.
