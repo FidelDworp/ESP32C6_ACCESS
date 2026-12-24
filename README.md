@@ -6,7 +6,7 @@
 
 **Functie:** de ACCESS-controllers gebruiken dezelfde processor en hetzelfde shield als de room-controllers, maar bedienen de **buitenverlichting rondom het huis**: PIR-sensoren detecteren beweging, en modules met een PWM-ingang dimmen de lichten. De standaardlampen zijn **2 LED's van 9,5 V / 300 mA in serie**, gevoed met 24 V door de modules.
 
-Gepland (v0.5, `docs/ACCESS_STANDAARD.md` §4.1): **deurcontacten** met een reed-relais: ACCESS1 schuifdeur en voordeur, ACCESS3 achterdeur en bovendeur. De **elektrische sloten** blijven op hun eigen controllers met een geheim.
+Gepland (v0.5, `docs/ACCESS_STANDAARD.md` §4.1): **deurcontacten** met een reed-relais: ACCESS1 schuifdeur en voordeur, ACCESS3 achterdeur en bovendeur. De **elektrische sloten** blijven op hun eigen controllers met een geheim: Athom-modules met 2 relais en een ESP32. Zonder stroom of module kan je altijd naar buiten en kom je binnen met de gewone sleutel; met de winkelstand gaat een deur niet op slot (zie `docs/ACCESS_STANDAARD.md` §4.1).
 
 Overzicht van het hele systeem: [`Zarlardinge-Home-Automation`](https://github.com/FidelDworp/Zarlardinge-Home-Automation) (README en Master-document).
 
