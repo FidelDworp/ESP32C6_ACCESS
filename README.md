@@ -19,8 +19,8 @@ ACCESS1, 2 en 3 horen samen: ze krijgen **dezelfde sketch** `ESP32_C6_ACCESS` en
 | Controller | IP | MAC | Muren | Plaats | Stand |
 |---|---|---|---|---|---|
 | **ACCESS1** | 192.168.0.82 | 58:8C:81:32:26:9C | **Zuid** en **West** | nog te bepalen | 📋 nog te plaatsen (v0.4); neemt het werk over van de Photon R8-ACCESS |
-| **ACCESS2** | 192.168.0.83 | — | **Noord** | B&B | 📋 nog te bouwen |
-| **ACCESS3** | 192.168.0.84 | 58:8C:81:32:2C:3C | **Oost** (N2, E) | bedradingskast B&B | ✅ sketch v0.3.9 (sinds 3/12; PIR's nog niet aangesloten) |
+| **ACCESS2** | 192.168.0.83 | — | **Noord** | Gastenkamer | 📋 nog te bouwen |
+| **ACCESS3** | 192.168.0.84 | 58:8C:81:32:2C:3C | **Oost** (N2, E) | bedradingskast gastenkamer | ✅ sketch v0.3.9 (sinds 3/12; PIR's nog niet aangesloten) |
 
 ## 2. Vandaag: de Photon R8-ACCESS
 

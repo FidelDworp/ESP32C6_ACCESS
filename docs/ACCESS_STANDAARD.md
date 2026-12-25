@@ -49,7 +49,7 @@ De lampgroepen zijn die van de plattegrond op FiDels tekening *ACCESS-WASPL bedr
 | ACCESS3 (.84) | `N2` | N2 | N | nog niet in gebruik · **18/11 gemeten: LED-paar N2 geeft niets** (spots onder de NO-dakrand van de puntgevel, lange ladder; nakijken/vervangen met Maarten) |
 | ACCESS3 | `E` | E1 + E2 (elk een eigen driver van 300 mA, samen op PWM E) | E | nog niet in gebruik · **18/11 gemeten: E1 defect** (meestal ±20 mA, af en toe een flits van 300 mA; spots op de oostelijke dakrand boven de schuine trap, met Maarten) · E2 werkt |
 
-ACCESS2 en ACCESS3 staan in de B&B; W1 en N1 zitten in de hoek waar ACCESS2 komt. Windrichtingen in het Engels, zoals op de tekening: **W, S, N, E**.
+ACCESS2 en ACCESS3 staan in de gastenkamer; W1 en N1 zitten in de hoek waar ACCESS2 komt. Windrichtingen in het Engels, zoals op de tekening: **W, S, N, E**.
 
 - PIR-ingangen: rechtstreeks (een AM312 op 3,3 V heeft geen serieweerstand nodig; 1 kΩ mag). **De sketch zet geen interne pull-up of pull-down** (v0.2.1). Zone **zonder PIR** (instelling "PIR: nee", v0.3.9): de sketch negeert de ingang en zet de interne pull-down, zodat een open ingang geen valse beweging geeft.
 - **HC-SR501:** voeding 5 V uit **Option 1**, uitgang 3,3 V; **1 kΩ in serie** op de signaalader. Komt er ooit een PIR op **IO3**: niet groter dan 1 kΩ, want IO3 heeft op het shield een 4,7 kΩ pull-up voor de T-BUS (overgenomen uit het geschrapte §5 van `ESP32C6_ROOMS/docs/aansluitingen.md`, 25/11).
@@ -86,7 +86,7 @@ Elke connector krijgt een **Optionix-plaatje** met 8 soldeercontacten. Zelfde ve
 
 **Per controller** (labels voor de plaatjes, plaats van de controller, 12/11; "gemeten" = zonder iets aangesloten):
 
-| Pin | **ACCESS1** (BURO, aan de Ligne Roset) RS | Opt | **ACCESS2** (B&B, hoek boven de spiegel) RS | Opt | **ACCESS3** (B&B, boven de ingang) RS | Opt | Gemeten RS / Opt |
+| Pin | **ACCESS1** (BURO, aan de Ligne Roset) RS | Opt | **ACCESS2** (Gastenkamer, hoek boven de spiegel) RS | Opt | **ACCESS3** (Gastenkamer, boven de ingang) RS | Opt | Gemeten RS / Opt |
 |---|---|---|---|---|---|---|---|
 | 1 | IO3 · reed **SD** | +5 V | IO3 · vrij (reed) | +5 V | IO3 · reed **AD** | +5 V | 3,3 / 5 V ⚠️ |
 | 2 | IO5 · PIR **D** | IO10 · PWM **S** | IO5 · PIR **W1** | IO10 · vrij | IO5 · PIR **N2** | IO10 · vrij | 0 / 3,3 |
@@ -192,7 +192,7 @@ Die aparte controllers zijn kant-en-klare **Athom-modules met 2 relais en een in
 |---|---|---|---|
 | ACCESS1 (BURO, aan de Ligne Roset) | Schuifdeur | `SD` | RoomSense 1 · IO3 |
 | ACCESS1 | Voordeur | `VD` | RoomSense 3 · IO6 |
-| ACCESS3 (B&B, boven de ingang) | Achterdeur | `AD` | RoomSense 1 · IO3 |
+| ACCESS3 (Gastenkamer, boven de ingang) | Achterdeur | `AD` | RoomSense 1 · IO3 |
 | ACCESS3 | Bovendeur | `BD` | RoomSense 3 · IO6 |
 
 Voorstel, nog te bevestigen:
@@ -217,7 +217,7 @@ Telkens één versie, na GO, met versiekop, changelog en een 48 u-test.
 | v0.1 | **Basis:** WiFi, OTA, mDNS, `/settings`, `/json`, Diagnose (hergebruikt uit ROOM). Op het testbord (§6.2) |
 | v0.2 | **Zones:** PIR, brandtijd, helderheid (PWM), AUTO/MANUEEL met override-tijd, `/set_zone`. Nog zonder dag/nacht |
 | v0.3 | **Dag/nacht:** TSL2561, lux delen tussen de controllers, berekende terugval |
-| v0.4 | **Plaatsen als ACCESS1.** R8-ACCESS uit; `server.js` en Dashboard (rij 3) naar ACCESS1. Daarna ACCESS2 en ACCESS3 in de B&B |
+| v0.4 | **Plaatsen als ACCESS1.** R8-ACCESS uit; `server.js` en Dashboard (rij 3) naar ACCESS1. Daarna ACCESS2 en ACCESS3 in de gastenkamer |
 | v0.5 | **Deurcontacten** (voorstel §4.1): ACCESS1 schuifdeur + voordeur, ACCESS3 achterdeur + bovendeur |
 
 ## 6. Beslissingen (FiDel)
