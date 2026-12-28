@@ -38,6 +38,8 @@ Dit document start een nieuw gesprek met Claude over de buitenverlichting. Ontwe
 
 5. **Apple Home: elk element een apart toestel (FiDel 9/12).** Elke lamp, sensor of schakelaar van een room of systeem verschijnt als **apart toestel met eigen naam**, niet als onderdeel van één samengesteld toestel (Apple toont de namen van onderdelen niet). Gedaan: buitenlichten (bridge v0.9.1), gastenkamer (bridge v0.10, `apart: true` in `ROOMS_APPLE`). De bridge staat in de umbrella-repo (`matterbridge-zarlar`). **ACCESS: in orde** (7 zones en 3 Auto-schakelaars als aparte toestellen). Nieuwe zones of deurcontacten (v0.5) ook als aparte toestellen.
 
+6. **Idee (FiDel 28/12): radar aan de voordeur vervangen door een LD2420.** De bestaande radar onder het afdak (achter een laagje triplex) reageert slecht op bezoekers; oorzaak nog niet gekend. Eerst na het plaatsen van ACCESS1 de triggers van zone `D` opvolgen. LD2420: gegevens in [ROOMS aansluitingen §5](https://github.com/FidelDworp/ESP32C6_ROOMS/blob/main/docs/aansluitingen.md). Aandachtspunten: voeding 3,3 V (de kabel levert 5 V → regelaartje ter plaatse), bedoeld voor binnen (droog inbouwen), afstand begrenzen tegen voorbijgangers en planten. De sketch reageert al op het hoog worden van het signaal, maar negeert een ingang die langer dan 5 min hoog blijft.
+
 ## 3. Lessen uit deze repo
 
 - **Vast IP:** DNS = router + 8.8.8.8 en elke minuut nakijken, anders faalt HTTPS naar Google (HTTP −1 na 12 s; v0.3.6). Geldt voor elke sketch met vast IP (overkoepelende overdracht §1).
