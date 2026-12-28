@@ -28,6 +28,8 @@ Dit document start een nieuw gesprek met Claude over de buitenverlichting. Ontwe
 
 0. **Configbestand** `bin/ACCESS3_config_2026-12-17.json` (v0.3.11) staat in de repo; na elke wijziging in `/settings` opnieuw downloaden. Pull-down 100 kΩ op Sense 4 zit erop (17/12); ook op Sense 2 aanbevolen. 's Avonds de PIR's opvolgen in de sheet (16/12 bleven E en N2 uren hoog).
 
+- **Nieuw bord (28/12):** `bin/ESP32_C6_ACCESS_v0.3.11_VOLLEDIG.bin` (bootloader + partitietabel + firmware) op adres `0x0` via https://espressif.github.io/esptool-js/, poort "UART". Nooit via OTA. Samengesteld uit de bootloader en partitietabel van ROOM v3.26 (zelfde core en partities) en de bestaande `v0.3.11.ino.bin`. ACCESS1 komt op een shield v1.0 met brugje Option 1 → VCC_5V.
+
 1. **v0.4 — ACCESS1 plaatsen** (in de kast wasplaats/ACCESS, zonder de I2C-expander van R8, zie standaard §4.1)**:** Dashboard rij 3 en `server.js` (KNOPPEN Terras/Veldkant/Voordeur weg) naar ACCESS1, R8 uit. Vooraf nakijken bij R8: terraslicht (S) gaat niet aan (andere oorzaak), koppeling W1 → W2, PIR W2 volgens de code defect, PIReX-combinatie MOV-W1 + MOV-W3 + MOV-DN (W1 gaat naar ACCESS2).
 2. **v0.5 — deurcontacten in `/json`** (`c<code>`, standaard §4.1: ACCESS1 `SD`, `VD`; ACCESS3 `AD`, `BD`), daarna deuren in de portal. Stand 28/12: nog geen contacten geplaatst, enkel datakabels; reed-schakelaars en magneetjes in voorraad; lage prioriteit.
 3. **ACCESS2** bouwen.
