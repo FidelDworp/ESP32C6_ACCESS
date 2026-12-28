@@ -190,7 +190,7 @@ Die aparte controllers zijn kant-en-klare **Athom-modules met 2 relais en een in
 
 **Stand deurcontacten (28/12/2026):** nog geen enkel contact geplaatst; enkel de datakabels liggen er. Magneetjes en reed-schakelaars zijn in voorraad. Lage prioriteit.
 
-**Geen I2C-expander op ACCESS1 (beslist 28/12/2026).** De 16-kanaals expander op R8-ACCESS was bedoeld om sloten, deurcontacten, bel en poort vanaf één plaats te bedienen. De sketch van R8 heeft hem nooit gebruikt. De taken zijn nu verdeeld over de Athom-modules en ACCESS1–3. Expander en lintkabel worden weggenomen.
+**Geen I2C-expander op ACCESS1 (beslist 28/12/2026).** De 16-kanaals expander op R8-ACCESS was bedoeld om sloten, deurcontacten, bel en poort vanaf één plaats te bedienen. De sketch van R8 heeft hem nooit gebruikt. De taken zijn nu verdeeld over de Athom-modules en ACCESS1–3. Expander (IO-eXboX by iTroniX, adres 0x20) en lintkabels zijn weggenomen op 28/12/2026; de losse uiteinden van de lintkabel waren nergens aangesloten.
 
 **De kabel "ACCESS"** (8 paren, kast wasplaats/ACCESS) blijft liggen als reserve en wordt niet afgeknipt. Op ACCESS1 zijn er later drie draden van nodig: SD-Sense → RoomSense 1 (IO3), VD-Sense → RoomSense 3 (IO6), GND → RoomSense 7. Vóór het aansluiten elke draad meten tegenover GND (moet 0 V zijn).
 
