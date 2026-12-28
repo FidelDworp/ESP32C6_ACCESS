@@ -1,0 +1,14 @@
+{
+  "controller": "ACCESS1",
+  "version": "ACCESS v0.3.11",
+  "date": "2026-12-28",
+  "mac": "58:8C:81:32:26:9C",
+  "ip": "192.168.0.82",
+  "nvs": {
+    "ssid": { "label": "WiFi SSID", "value": "Delannoy" },
+    "pass": { "label": "WiFi wachtwoord", "value": "***" },
+    "lux_en": { "label": "Luxsensor gebruiken (1 = ja)", "value": 0 },
+    "dl1": { "label": "Deuringang 1: contact gesloten = dicht (1)", "value": 0 },
+    "dl2": { "label": "Deuringang 2: contact gesloten = dicht (1)", "value": 0 }
+  }
+}

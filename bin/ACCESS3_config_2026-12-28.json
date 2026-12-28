@@ -1,7 +1,7 @@
 {
   "controller": "ACCESS3",
   "version": "ACCESS v0.3.11",
-  "date": "2026-12-17",
+  "date": "2026-12-28",
   "mac": "58:8C:81:32:2C:3C",
   "ip": "192.168.0.84",
   "nvs": {
