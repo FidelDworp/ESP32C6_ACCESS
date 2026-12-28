@@ -12,7 +12,7 @@ Dit document start een nieuw gesprek met Claude over de buitenverlichting. Ontwe
 
 | Controller | IP | Zones | Stand |
 |---|---|---|---|
-| ACCESS1 | 192.168.0.82 | D, W4, S (zuid + west) | nog te plaatsen (v0.4); neemt de Photon R8-ACCESS over |
+| ACCESS1 | 192.168.0.82 | D, W4, S (zuid + west) | klaar op tafel (28/12): shield v1.0, sketch v0.3.11, online op .82. Nog te plaatsen (v0.4); neemt de Photon R8-ACCESS over |
 | ACCESS2 | 192.168.0.83 | W1, N1 (noord, gastenkamer) | nog te bouwen |
 | ACCESS3 | 192.168.0.84 | N2, E (Gastenkamer) | **draait sketch v0.3.11** (17/12; RPi op server.js v2.16) in de bedradingskast van de gastenkamer (vroeger het testbord "ACCESS1") |
 
