@@ -28,6 +28,7 @@ Dit document start een nieuw gesprek met Claude over de buitenverlichting. Ontwe
 
 0. **Configbestand** `bin/ACCESS3_config_2026-12-28.json` (v0.3.11) staat in de repo; na elke wijziging in `/settings` opnieuw downloaden. Pull-down 100 kΩ op Sense 4 zit erop (17/12); ook op Sense 2 aanbevolen. 's Avonds de PIR's opvolgen in de sheet (16/12 bleven E en N2 uren hoog).
 
+- **Voeding ACCESS1 (beslist 28/12):** één omvormertje XL4015 (24 V in, 5,06 V uit) voor ACCESS1 en de controller van de wasplaats samen, met de 5V-zekering van 2 A erachter. Zie ROOMS_OVERDRACHT 4e. **Bij het wisselen:** MOV-W1 van RS 1 naar RS 2, MOV-W2 van RS 2 naar RS 4, MOV-E/PWM-E/MOV-N1/PWM-N1 los, en het **brugje tussen RS 8 en Option 1 weg** (RS 8 is op het ESP32-shield een 3,3V-uitgang).
 - **Nieuw bord (28/12):** `bin/ESP32_C6_ACCESS_v0.3.11_VOLLEDIG.bin` (bootloader + partitietabel + firmware) op adres `0x0` via https://espressif.github.io/esptool-js/, poort "UART". Nooit via OTA. Samengesteld uit de bootloader en partitietabel van ROOM v3.26 (zelfde core en partities) en de bestaande `v0.3.11.ino.bin`. ACCESS1 komt op een shield v1.0 met brugje Option 1 → VCC_5V.
 
 1. **v0.4 — ACCESS1 plaatsen** (in de kast wasplaats/ACCESS, zonder de I2C-expander van R8, zie standaard §4.1)**:** Dashboard rij 3 en `server.js` (KNOPPEN Terras/Veldkant/Voordeur weg) naar ACCESS1, R8 uit. Vooraf nakijken bij R8: terraslicht (S) gaat niet aan (andere oorzaak), koppeling W1 → W2, PIR W2 volgens de code defect, PIReX-combinatie MOV-W1 + MOV-W3 + MOV-DN (W1 gaat naar ACCESS2).
