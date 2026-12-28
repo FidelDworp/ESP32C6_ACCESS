@@ -1,6 +1,6 @@
 # Overdracht — ACCESS (buitenverlichting, ESP32C6_ACCESS)
 
-*Stand 17 december 2026 — Filip Delannoy (FiDel), Zarlardinge (BE)*
+*Stand 28 december 2026 — Filip Delannoy (FiDel), Zarlardinge (BE)*
 
 Dit document start een nieuw gesprek met Claude over de buitenverlichting. Ontwerp en contract: [`ACCESS_STANDAARD.md`](ACCESS_STANDAARD.md). Versiegeschiedenis: de kop van de sketch.
 
@@ -28,8 +28,8 @@ Dit document start een nieuw gesprek met Claude over de buitenverlichting. Ontwe
 
 0. **Configbestand** `bin/ACCESS3_config_2026-12-17.json` (v0.3.11) staat in de repo; na elke wijziging in `/settings` opnieuw downloaden. Pull-down 100 kΩ op Sense 4 zit erop (17/12); ook op Sense 2 aanbevolen. 's Avonds de PIR's opvolgen in de sheet (16/12 bleven E en N2 uren hoog).
 
-1. **v0.4 — ACCESS1 plaatsen:** Dashboard rij 3 en `server.js` (KNOPPEN Terras/Veldkant/Voordeur weg) naar ACCESS1, R8 uit. Vooraf nakijken bij R8: terraslicht (S) gaat niet aan (andere oorzaak), koppeling W1 → W2, PIR W2 volgens de code defect, PIReX-combinatie MOV-W1 + MOV-W3 + MOV-DN (W1 gaat naar ACCESS2).
-2. **v0.5 — deurcontacten in `/json`** (`c<code>`, standaard §4.1: ACCESS1 `SD`, `VD`; ACCESS3 `AD`, `BD`), daarna deuren in de portal.
+1. **v0.4 — ACCESS1 plaatsen** (in de kast wasplaats/ACCESS, zonder de I2C-expander van R8, zie standaard §4.1)**:** Dashboard rij 3 en `server.js` (KNOPPEN Terras/Veldkant/Voordeur weg) naar ACCESS1, R8 uit. Vooraf nakijken bij R8: terraslicht (S) gaat niet aan (andere oorzaak), koppeling W1 → W2, PIR W2 volgens de code defect, PIReX-combinatie MOV-W1 + MOV-W3 + MOV-DN (W1 gaat naar ACCESS2).
+2. **v0.5 — deurcontacten in `/json`** (`c<code>`, standaard §4.1: ACCESS1 `SD`, `VD`; ACCESS3 `AD`, `BD`), daarna deuren in de portal. Stand 28/12: nog geen contacten geplaatst, enkel datakabels; reed-schakelaars en magneetjes in voorraad; lage prioriteit.
 3. **ACCESS2** bouwen.
 4. **Open:** de LED pulseert bij lage waarden (0–20 %) tijdens trage dimtijden (10 s); vermoedelijk de driver: test vaste lage waarden met dimtijd 0 en PWM 250/500/2000 Hz. De post naar Google blokkeert de loop ±1–2 s (fades staan even stil): opvolgen.
 

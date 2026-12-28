@@ -1,6 +1,6 @@
 # ACCESS-standaard (Zarlar buitenverlichting)
 
-*v1.4 — 17 dec 2026 — Filip Delannoy (FiDel). Status: **vastgelegd** (zones, `/json`-keys, gedrag). Wijzigen alleen met akkoord van FiDel. Sketch: **v0.3.3** (zones, AUTO/MANUEEL, dimmen, landingspagina, luxsensor), op het testbord.*
+*v1.5 — 28 dec 2026 — Filip Delannoy (FiDel). Status: **vastgelegd** (zones, `/json`-keys, gedrag). Wijzigen alleen met akkoord van FiDel. Sketch: **v0.3.3** (zones, AUTO/MANUEEL, dimmen, landingspagina, luxsensor), op het testbord.*
 
 **Functie:** de ACCESS-controllers gebruiken dezelfde processor en hetzelfde shield als de room-controllers, maar bedienen de **buitenverlichting rondom het huis**: PIR-sensoren detecteren beweging, en modules met een PWM-ingang dimmen de lichten. De standaardlampen zijn **2 LED's van 9,5 V / 300 mA in serie**, gevoed met 24 V door de modules.
 
@@ -186,6 +186,14 @@ Die aparte controllers zijn kant-en-klare **Athom-modules met 2 relais en een in
 - **Werkt de module niet of is de stroom weg:** naar buiten kan altijd; binnenkomen met de gewone sleutel.
 - **Winkelsloten:** palletje in de **winkelstand** = de deur gaat niet op slot. In de andere stand blijft de grendel dicht.
 
+- **Relais (27/12/2026):** module voordeur: relais 1 = voordeur, relais 2 vrij. Module achterdeur: relais 1 = achterdeur, relais 2 = bovendeur (B&B).
+
+**Stand deurcontacten (28/12/2026):** nog geen enkel contact geplaatst; enkel de datakabels liggen er. Magneetjes en reed-schakelaars zijn in voorraad. Lage prioriteit.
+
+**Geen I2C-expander op ACCESS1 (beslist 28/12/2026).** De 16-kanaals expander op R8-ACCESS was bedoeld om sloten, deurcontacten, bel en poort vanaf één plaats te bedienen. De sketch van R8 heeft hem nooit gebruikt. De taken zijn nu verdeeld over de Athom-modules en ACCESS1–3. Expander en lintkabel worden weggenomen.
+
+**De kabel "ACCESS"** (8 paren, kast wasplaats/ACCESS) blijft liggen als reserve en wordt niet afgeknipt. Op ACCESS1 zijn er later drie draden van nodig: SD-Sense → RoomSense 1 (IO3), VD-Sense → RoomSense 3 (IO6), GND → RoomSense 7. Vóór het aansluiten elke draad meten tegenover GND (moet 0 V zijn).
+
 **Deurcontacten:** een **reed-relais per deur**, 4 deuren:
 
 | Controller | Deur | Code (voorstel) | Pin (voorstel) |
@@ -255,6 +263,7 @@ PIR slot 1 → IO5, slot 2 → IO12, slot 3 → IO2, slot 4 → IO7; deurcontact
 
 | Versie | Datum | Wat |
 |---|---|---|
+| v1.5 | 28 dec 2026 | §4.1: geen I2C-expander op ACCESS1; stand van de deurcontacten en de ACCESS-kabel; relais van de Athom-modules |
 | v1.4 | 17 dec 2026 | Geen bron = altijd nacht (instelling vervallen), bron "zonklok" bij naam; configbestand `/config.json` + `/config_restore`; sketch v0.3.11 |
 | v1.3 | 16 dec 2026 | MANUEEL per zone, `v=0` = manueel uit, `/set_zone?auto=1`, `au` = alle zones AUTO; PIR die blijft hangen wordt genegeerd; sketch v0.3.10, server.js v2.16 |
 | v1.2 | 9 dec 2026 | Zone zonder PIR ("PIR: nee", interne pull-down); sketch v0.3.9 |
